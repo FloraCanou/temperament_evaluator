@@ -204,10 +204,10 @@ class Subgroup:
         return self._basis_matrix
 
     @classmethod
-    def from_ratios (cls, ratios):
+    def from_ratios (cls, ratios, normalize = True, saturate = False):
         """Constructs a subgroup from a list of ratios. """
         monzos = column_stack_pad ([ratio2monzo (as_ratio (entry)) for entry in ratios])
-        return cls (monzos)
+        return cls (monzos, normalize = normalize, saturate = saturate)
 
     def to_ratios (self, evaluate = False):
         """Returns a list of ratios in Ratio objects or floats."""
@@ -258,6 +258,47 @@ class Subgroup:
         monzos[selector, np.arange (len (selector))] = 1
         return Subgroup (monzos)
 
+    def map (self, subgroup_monzos): 
+        """
+        Maps a subgroup monzo matrix back to JI. 
+        Inverse of Subgroup.represent. 
+        """
+
+        # pad zeros
+        length1, length2 = subgroup_monzos.shape[0], self.basis_matrix.shape[1]
+        if length1 < length2: 
+            subgroup_monzos = column_stack_pad (subgroup_monzos.T, length = length2)
+        
+        return self.basis_matrix @ subgroup_monzos
+
+    def represent (self, monzos): 
+        """
+        Represents a monzo matrix in terms of the subgroup. 
+        Inverse of Subgroup.map. 
+        """
+
+        # pad zeros
+        length1, length2 = monzos.shape[0], self.basis_matrix.shape[0]
+        if length1 < length2: 
+            monzos = column_stack_pad (monzos.T, length = length2)
+
+        # find the subgroup monzos
+        subgroup_monzos = linalg.pinv (self.basis_matrix) @ monzos
+
+        # test for unrepresentable monzo matrix
+        # NOTE: linalg.pinv can introduce small numerical errors
+        if not np.allclose (self.basis_matrix @ subgroup_monzos, monzos, rtol = 0, atol = 1e-6): 
+            raise ValueError ("unrepresentable monzo matrix. ")
+        
+        # convert to integer type if possible
+        subgroup_monzos_rd = np.rint (subgroup_monzos)
+        if np.allclose (subgroup_monzos, subgroup_monzos_rd, rtol = 0, atol = 1e-6):
+            subgroup_monzos = subgroup_monzos_rd.astype (int)
+        else:
+            warnings.warn ("non-integer result. Possibly unrepresentable monzo matrix. ")
+
+        return subgroup_monzos
+
     def basis_matrix_to (self, other = None):
         """
         Returns the basis matrix with respect to another subgroup.
@@ -291,37 +332,16 @@ class Subgroup:
 def relative_basis_matrix (subgroup1, subgroup2 = None):
     """
     Returns the basis matrix of the first subgroup with respect to 
-    the other subgroup. Defaults to the minimal prime subgroup 
-    if not specified. Also useful for padding zeros.
+    the other subgroup. Defaults to the minimal prime subgroup if not specified. 
     """
     if subgroup2 is None: 
         subgroup2 = subgroup1.minimal_prime_subgroup ()
     
-    # pad zeros
-    max_length = max (subgroup1.basis_matrix.shape[0], subgroup2.basis_matrix.shape[0])
-    subgroup1_basis_matrix = column_stack_pad (subgroup1.basis_matrix.T, length = max_length)
-    subgroup2_basis_matrix = column_stack_pad (subgroup2.basis_matrix.T, length = max_length)
-
-    # find the subgroup basis matrix
-    res = linalg.pinv (subgroup2_basis_matrix) @ subgroup1_basis_matrix
-
-    # test for improper subgroup
-    # NOTE: linalg.pinv can introduce small numerical errors
-    if not np.allclose (subgroup2_basis_matrix @ res, subgroup1_basis_matrix, rtol = 0, atol = 1e-6): 
-        raise ValueError ("improper subgroup. ")
-    
-    # convert to integer type if possible
-    res_rd = np.rint (res)
-    if np.allclose (res, res_rd, rtol = 0, atol = 1e-6):
-        res = res_rd.astype (int)
-    else:
-        warnings.warn ("non-integer subgroup basis. Possibly improper subgroup. ")
-
-    return res
+    return subgroup2.represent (subgroup1.basis_matrix)
 
 def relative_index (subgroup1, subgroup2 = None):
     """
-    Returns what fraction the subgroup is to another subgroup. 
+    Returns what fraction the first subgroup is to the other subgroup. 
     Defaults to the minimal prime subgroup if not specified. 
     1: it's a formally prime subgroup; inf: it's a degenerate subgroup. 
     Used to validate temperament complexity and badness. 
@@ -330,7 +350,7 @@ def relative_index (subgroup1, subgroup2 = None):
         subgroup2 = subgroup1.minimal_prime_subgroup ()
     
     try:
-        return linalg.det (relative_basis_matrix (subgroup1, subgroup2))
+        return linalg.det (subgroup2.represent (subgroup1.basis_matrix))
     except ValueError:
         return np.inf
 
@@ -504,15 +524,15 @@ def setup (main, subgroup, axis):
 
 # conversion functions
 
-def monzo2ratio (subgroup_monzo, subgroup = None):
-    """
-    Takes a monzo, returns the ratio object, 
-    subgroup monzo supported.
-    """
-    if subgroup is None: 
-        monzo = subgroup_monzo
-    else: 
-        monzo = subgroup.basis_matrix @ __vec_pad (subgroup_monzo, length = len (subgroup))
+def monzo2ratio (monzo, *, subgroup = None):
+    """Takes a monzo, returns the ratio object. """
+
+    if subgroup is not None: 
+        warning.warn ("The `subgroup` parameter is deprecated. " \
+            "Apply subgroup.map to the monzo first. ", 
+            FutureWarning)
+        monzo = subgroup.map (monzo)
+    
     return __monzo2ratio (monzo)
 
 def __monzo2ratio (monzo):
@@ -525,39 +545,18 @@ def __monzo2ratio (monzo):
             den *= primes[i]**(-mi)
     return Ratio (num, den)
 
-def ratio2monzo (ratio, subgroup = None):
-    """
-    Takes a ratio object, returns the monzo, 
-    subgroup monzo supported.
-    """
+def ratio2monzo (ratio, *, subgroup = None):
+    """Takes a ratio object, returns the monzo. """
     if ratio < 0:
         raise ValueError ("invalid ratio. ")
 
-    monzo = __ratio2monzo (ratio)
-    if subgroup is None:
-        res = monzo
-    else:
-        # pad zeros
-        max_length = max (len (monzo), subgroup.basis_matrix.shape[0])
-        monzo = __vec_pad (monzo, length = max_length)
-        subgroup_basis_matrix = column_stack_pad (subgroup.basis_matrix.T, length = max_length)
-
-        # find the subgroup monzo
-        res = linalg.pinv (subgroup_basis_matrix) @ monzo
-
-        # test for improper subgroup
-        # NOTE: linalg.pinv can introduce small numerical errors
-        if not np.allclose (subgroup_basis_matrix @ res, monzo, rtol = 0, atol = 1e-6): 
-            raise ValueError ("improper subgroup. ")
-        
-        # convert to integer type if possible
-        res_rd = np.rint (res)
-        if np.allclose (res, res_rd, rtol = 0, atol = 1e-6):
-            res = res_rd.astype (int)
-        else:
-            warnings.warn ("non-integer subgroup monzo. Possibly improper subgroup. ")
-        
-    return res
+    if subgroup is not None: 
+        warning.warn ("The `subgroup` parameter is deprecated. " \
+            "Apply Subgroup.represent to the result. ", 
+            FutureWarning)
+        return subgroup.represent (__ratio2monzo (ratio))
+    
+    return __ratio2monzo (ratio)
 
 def __ratio2monzo (ratio, *, primes = PRIME_LIST):
     # optimized for stock primes
@@ -607,7 +606,7 @@ def breeds2mp (breeds, subgroup):
     and the minimal prime subgroup itself. 
     """
     subgroup2mp = relative_basis_matrix (subgroup)
-    breeds_mp = canonicalize ( #NOTE: next line can introduce contorsion in rare cases
+    breeds_mp = canonicalize ( #NOTE: antinullspace can introduce contorsion
         antinullspace (subgroup2mp @ nullspace (breeds)))
     return breeds_mp, subgroup_mp
 
