@@ -55,18 +55,14 @@ def as_list (main):
         except TypeError:
             return [main]
 
-def __vec_pad (vector, length):
-    """Pads a vector with zeros to a specified length."""
-    vector = np.asarray (vector)
-    return np.pad (vector, (0, length - len (vector)))
-
 def column_stack_pad (vector_list, length = None):
     """
     Column-stack with zero-padding. 
     Useful for forming monzo matrices of varied lengths. 
     """
     length = length or max (vector_list, key = len).__len__ () # finds the max length
-    return np.column_stack ([__vec_pad (vector, length) for vector in vector_list])
+    return np.column_stack (
+        [np.pad (vector, (0, length - len (vector))) for vector in vector_list])
 
 class Ratio (fractions.Fraction):
     """Ratio in fraction. Inherits native Python Fraction class. """
@@ -258,44 +254,62 @@ class Subgroup:
         monzos[selector, np.arange (len (selector))] = 1
         return Subgroup (monzos)
 
-    def map (self, subgroup_monzos): 
+    def reconstruct (self, subgroup_monzos): 
         """
-        Maps a subgroup monzo matrix back to JI. 
-        Inverse of Subgroup.represent. 
+        Reconstructs a subgroup monzo matrix in terms of JI. 
+        Vector/matrix in vector/matrix out. Inverse of Subgroup.represent. 
         """
 
-        # pad zeros
+        # trim/pad zeros
         length1, length2 = subgroup_monzos.shape[0], self.basis_matrix.shape[1]
-        if length1 < length2: 
-            subgroup_monzos = column_stack_pad (subgroup_monzos.T, length = length2)
+        if length1 > length2: 
+            split = np.split (subgroup_monzos, [length2])
+            if np.all (split[1]) == 0: 
+                subgroup_monzos = split[0]
+            else: 
+                raise ValueError ("improper subgroup monzo matrix. ")
+        elif length1 < length2: 
+            if subgroup_monzos.ndim == 1: 
+                subgroup_monzos = np.pad (subgroup_monzos, (0, length2 - length1))
+            else: 
+                subgroup_monzos = column_stack_pad (subgroup_monzos.T, length = length2)
         
         return self.basis_matrix @ subgroup_monzos
 
     def represent (self, monzos): 
         """
         Represents a monzo matrix in terms of the subgroup. 
-        Inverse of Subgroup.map. 
+        Vector/matrix in vector/matrix out. Inverse of Subgroup.reconstruct. 
         """
 
-        # pad zeros
+        # trim/pad zeros
         length1, length2 = monzos.shape[0], self.basis_matrix.shape[0]
-        if length1 < length2: 
-            monzos = column_stack_pad (monzos.T, length = length2)
+        if length1 > length2: 
+            split = np.split (monzos, [length2])
+            if np.all (split[1]) == 0: 
+                monzos = split[0]
+            else: 
+                raise ValueError ("improper monzo matrix. ")
+        elif length1 < length2: 
+            if monzos.ndim == 1: 
+                monzos = np.pad (monzos, (0, length2 - length1))
+            else: 
+                monzos = column_stack_pad (monzos.T, length = length2)
 
         # find the subgroup monzos
         subgroup_monzos = linalg.pinv (self.basis_matrix) @ monzos
 
-        # test for unrepresentable monzo matrix
+        # test for improper monzo matrix
         # NOTE: linalg.pinv can introduce small numerical errors
         if not np.allclose (self.basis_matrix @ subgroup_monzos, monzos, rtol = 0, atol = 1e-6): 
-            raise ValueError ("unrepresentable monzo matrix. ")
+            raise ValueError ("improper monzo matrix. ")
         
         # convert to integer type if possible
         subgroup_monzos_rd = np.rint (subgroup_monzos)
         if np.allclose (subgroup_monzos, subgroup_monzos_rd, rtol = 0, atol = 1e-6):
             subgroup_monzos = subgroup_monzos_rd.astype (int)
         else:
-            warnings.warn ("non-integer result. Possibly unrepresentable monzo matrix. ")
+            warnings.warn ("non-integer result. Possibly improper monzo matrix. ")
 
         return subgroup_monzos
 
@@ -529,9 +543,9 @@ def monzo2ratio (monzo, *, subgroup = None):
 
     if subgroup is not None: 
         warning.warn ("The `subgroup` parameter is deprecated. " \
-            "Apply subgroup.map to the monzo first. ", 
+            "Apply subgroup.reconstruct to the monzo first. ", 
             FutureWarning)
-        monzo = subgroup.map (monzo)
+        monzo = subgroup.reconstruct (monzo)
     
     return __monzo2ratio (monzo)
 
