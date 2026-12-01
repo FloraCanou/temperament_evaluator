@@ -55,14 +55,21 @@ def as_list (main):
         except TypeError:
             return [main]
 
-def column_stack_pad (vector_list, length = None):
+def pad_vectors (vector_list, length = None): 
     """
-    Column-stack with zero-padding. 
-    Useful for forming monzo matrices of varied lengths. 
+    Pads a list of vectors with zeros. 
+    Used for forming matrices from a list of varied-length vectors. 
     """
     length = length or max (vector_list, key = len).__len__ () # finds the max length
-    return np.column_stack (
-        [np.pad (vector, (0, length - len (vector))) for vector in vector_list])
+    return [np.pad (vector, (0, length - len (vector))) for vector in vector_list]
+
+def row_stack_pad (vector_list, length = None): 
+    """Row-stack with zero-padding. """
+    return np.vstack (pad_vectors (vector_list, length))
+
+def column_stack_pad (vector_list, length = None):
+    """Column-stack with zero-padding. """
+    return np.column_stack (pad_vectors (vector_list, length))
 
 class Ratio (fractions.Fraction):
     """Ratio in fraction. Inherits native Python Fraction class. """
@@ -218,6 +225,15 @@ class Subgroup:
             "Use `Subgroup.to_ratios` instead. ", FutureWarning)
         return to_ratios (evaluate = evaluate)
 
+    def cokernel_basis (self): 
+        """Returns a basis matrix for the cokernel. Alias: Subgroup.cokernel. """
+        # there's no inverse for this since it won't preserve the torsion
+        # and not even the dimension if the subgroup is full-rank
+        return canonicalize (
+            antinullspace (self.basis_matrix), axis = AXIS.ROW)
+
+    cokernel = cokernel_basis
+
     def just_tuning_map (self, scalar = SCALAR.OCTAVE): #in octaves by default
         """Returns the just tuning map for the basis. """
         primes = prime_list (self.basis_matrix.shape[0])
@@ -313,6 +329,28 @@ class Subgroup:
 
         return subgroup_monzos
 
+    def restrict (self, breeds): 
+        """
+        Restricts a breed matrix to the subgroup. 
+        Vector/matrix in vector/matrix out. 
+        """
+
+        # trim/pad zeros
+        length1, length2 = breeds.shape[-1], self.basis_matrix.shape[0]
+        if length1 > length2: 
+            split = np.split (breeds, [length2])
+            if np.all (split[1]) == 0: 
+                breeds = split[0]
+            else: 
+                raise ValueError ("improper monzo matrix. ")
+        elif length1 < length2: 
+            if breeds.ndim == 1: 
+                breeds = np.pad (breeds, (0, length2 - length1))
+            else: 
+                breeds = row_stack_pad (breeds, length = length2)
+
+        return breeds @ self.basis_matrix
+
     def basis_matrix_to (self, other = None):
         """
         Returns the basis matrix with respect to another subgroup.
@@ -347,6 +385,7 @@ def relative_basis_matrix (subgroup1, subgroup2 = None):
     """
     Returns the basis matrix of the first subgroup with respect to 
     the other subgroup. Defaults to the minimal prime subgroup if not specified. 
+    Otherwise equivalent to subgroup2.represent (subgroup1.basis_matrix). 
     """
     if subgroup2 is None: 
         subgroup2 = subgroup1.minimal_prime_subgroup ()
@@ -593,25 +632,39 @@ def __ratio2monzo (ratio, *, primes = PRIME_LIST):
         monzo = __ratio2monzo (ratio, primes = primes_gen ())
     return np.array (monzo)
 
-def __matrix2array (main):
-    """Takes a possibly fractional SymPy matrix and converts it to an integer NumPy array."""
-    return np.array (main/functools.reduce (gcd, tuple (main)), dtype = int).squeeze ()
+def __reduce_fraction (matrix):
+    """Reduces a fractional SymPy matrix object to integer. """
+    return matrix/functools.reduce (gcd, tuple (matrix))
+
+def __matrix2array (matrix): 
+    """Converts a SymPy matrix object to integer NumPy array. """
+    return np.array (matrix, dtype = int).squeeze ()
 
 def nullspace (covectors):
-    """Returns the row-style nullspace matrix. """
-    frac_nullspace_matrix = Matrix (covectors).nullspace ()
-    return np.column_stack (
-        [__matrix2array (entry) for entry in frac_nullspace_matrix])
+    """
+    Returns the row-style nullspace matrix. 
+    Does not guarantee saturation, so apply canonicalize after this. 
+    """
+    # SymPy's Matrix.nullspace returns a list of fractional matrix objects
+    # the bulk of this deals with the conversion to the integer form in 2d array
+    nullspace = [__matrix2array (__reduce_fraction (entry)) 
+        for entry in Matrix (covectors).nullspace ()]
+    return (np.column_stack (nullspace) 
+        if nullspace else np.array ([], dtype = int))
 
 def antinullspace (vectors):
     """
     Returns the column-style nullspace matrix. 
-    Equivalent to antitranspose-nullspace-antitranspose, 
+    Equivalent to antitranspose-sandwiched nullspace, 
     where *antitranspose* refers to flip and transpose. 
+    Does not guarantee saturation, so apply canonicalize after this. 
     """
-    frac_antinullspace_matrix = Matrix (np.flip (vectors.T)).nullspace ()
-    return np.flip (np.vstack (
-        [__matrix2array (entry) for entry in frac_antinullspace_matrix]))
+    # SymPy's Matrix.nullspace returns a list of fractional matrix objects
+    # the bulk of this deals with the conversion to the integer form in 2d array
+    antinullspace = [__matrix2array (__reduce_fraction (entry)) 
+        for entry in Matrix (np.flip (vectors.T)).nullspace ()]
+    return (np.flip (np.vstack (antinullspace)) 
+        if antinullspace else np.array ([], dtype = int))
 
 def breeds2mp (breeds, subgroup):
     """

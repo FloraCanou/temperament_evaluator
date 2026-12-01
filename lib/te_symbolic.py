@@ -150,7 +150,8 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
             # but we're only interested in eigenvectors of unit eigenvalue
             frac_unit_eigenmonzos = tuning_projection.eigenvects ()[-1][-1]
             unit_eigenmonzos = np.column_stack (
-                [te.__matrix2array (entry) for entry in frac_unit_eigenmonzos])
+                [te.__matrix2array (te.__reduce_fraction (entry)) 
+                for entry in frac_unit_eigenmonzos])
             te.show_monzo_list (unit_eigenmonzos, target)
         else:
             print ("Projection maps not shown. ")
