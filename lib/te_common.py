@@ -33,7 +33,7 @@ PRIME_LIST = list (itertools.islice (primes_gen (), PRIME_LIST_LEN))
 
 def prime_list (length): 
     """Returns the list of prime numbers of a specified length. """
-    if length <= PRIME_LIST_LEN: 
+    if length <= len (PRIME_LIST): 
         return PRIME_LIST[:length]
     else: 
         return list (itertools.islice (primes_gen (), length))
@@ -214,10 +214,13 @@ class Subgroup:
 
     def to_ratios (self, evaluate = False):
         """Returns a list of ratios in Ratio objects or floats."""
-        if evaluate:
-            return [np.float64 (monzo2ratio (entry)) for entry in self.basis_matrix.T]
-        else:
-            return [monzo2ratio (entry) for entry in self.basis_matrix.T]
+        ratio_list = []
+        for entry in self.basis_matrix.T: 
+            ratio = monzo2ratio (entry)
+            if evaluate: 
+                ratio = np.float64 (ratio)
+            ratio_list.append (ratio)
+        return ratio_list
 
     def ratios (self, evaluate = False): 
         """Alias of to_ratios. Deprecated since v1.19.0. """
@@ -473,8 +476,8 @@ class Norm:
         if self.skew == 0:
             return np.eye (len (primes))
         elif self.order == 2:
-            # return linalg.pinv (self.interval_skew (primes))
-            # same but for skew = np.inf and for better performance
+            # equivalent to linalg.pinv (self.interval_skew (primes))
+            # but for skew = np.inf and for better performance
             r = 1/(len (primes)*self.skew + 1/self.skew)
             kr = 1/(len (primes) + 1/self.skew**2)
             return np.append (
@@ -483,15 +486,17 @@ class Norm:
         else:
             raise NotImplementedError ("Skew only works with Euclidean norm as of now.")
 
-    def val_transform (self, vals, subgroup): 
-        """Returns the transformed val matrix. """
-        primes = subgroup.to_ratios (evaluate = True)
-        return vals @ self.__val_weight (primes) @ self.__val_skew (primes)
+    def val_transform (self, subgroup_vals, subgroup = None): 
+        """Returns the transformed subgroup-val matrix. """
+        primes = (subgroup.to_ratios (evaluate = True) 
+            if subgroup is not None else prime_list (subgroup_vals.shape[-1]))
+        return subgroup_vals @ self.__val_weight (primes) @ self.__val_skew (primes)
 
-    def interval_transform (self, intervals, subgroup): 
-        """Returns the transformed interval matrix. """
-        primes = subgroup.to_ratios (evaluate = True)
-        return self.__interval_skew (primes) @ self.__interval_weight (primes) @ intervals
+    def interval_transform (self, subgroup_intervals, subgroup = None): 
+        """Returns the transformed subgroup-interval matrix. """
+        primes = (subgroup.to_ratios (evaluate = True) 
+            if subgroup is not None else prime_list (subgroup_intervals.shape[0]))
+        return self.__interval_skew (primes) @ self.__interval_weight (primes) @ subgroup_intervals
 
 # canonicalization functions
 
