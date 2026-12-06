@@ -75,14 +75,7 @@ class Ratio (fractions.Fraction):
     """Ratio in fraction. Inherits native Python Fraction class. """
 
     def __init__ (self, numerator = 0, denominator = None):
-        
-        # check for overflow
-        if (self._numerator >= np.iinfo (int).max or self._numerator <= np.iinfo (int).min 
-                or self._denominator >= np.iinfo (int).max or self._denominator <= np.iinfo (int).min): 
-            raise OverflowError ("value not safe to convert.")
-
-        # check for regularity
-        if self._numerator == 0: 
+        if self._numerator == 0: #check for regularity
             raise ValueError ("irregular number not supported yet. ")
     
     @property
@@ -135,6 +128,7 @@ class Ratio (fractions.Fraction):
         Enter a ratio for the equave, 
         returns the number of full equaves the ratio has.
         """
+        eq = as_ratio (eq)
         if eq == 2: 
             return self.oct_count ()
         else:
@@ -175,7 +169,7 @@ class Ratio (fractions.Fraction):
     def eq_complement (self, eq):
         """Enter a ratio for the equave, returns the equave-complement ratio."""
         eq = as_ratio (eq)
-        if eq == 2.:
+        if eq == 2:
             return self.oct_complement ()
         else:
             return self.__eq_complement (eq)
@@ -598,9 +592,9 @@ def __monzo2ratio (monzo):
     num, den = 1, 1
     for i, mi in enumerate (monzo):
         if mi > 0:
-            num *= primes[i]**mi
+            num *= primes[i]**int (mi)
         elif mi < 0:
-            den *= primes[i]**(-mi)
+            den *= primes[i]**int (-mi)
     return Ratio (num, den)
 
 def ratio2monzo (ratio, *, subgroup = None):
