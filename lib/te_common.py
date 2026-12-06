@@ -55,21 +55,15 @@ def as_list (main):
         except TypeError:
             return [main]
 
-def pad_vectors (vector_list, length = None): 
+def pad_vector_list (vector_list, length = None): 
     """
-    Pads a list of vectors with zeros. 
+    Pads a list of vectors with zeros to a specified length. 
     Used for forming matrices from a list of varied-length vectors. 
     """
-    length = length or max (vector_list, key = len).__len__ () # finds the max length
+    if length is None: #find the max length
+        length = max (vector_list, default = [], key = len).__len__ ()
+    
     return [np.pad (vector, (0, length - len (vector))) for vector in vector_list]
-
-def row_stack_pad (vector_list, length = None): 
-    """Row-stack with zero-padding. """
-    return np.vstack (pad_vectors (vector_list, length))
-
-def column_stack_pad (vector_list, length = None):
-    """Column-stack with zero-padding. """
-    return np.column_stack (pad_vectors (vector_list, length))
 
 class Ratio (fractions.Fraction):
     """Ratio in fraction. Inherits native Python Fraction class. """
@@ -191,9 +185,8 @@ class Subgroup:
             monzos, saturate, axis = AXIS.COL) if normalize else monzos
 
         # normalize to positive pitches
-        for i, si in enumerate (self._basis_matrix.T):
-            ratio = monzo2ratio (si)
-            if ratio.num < ratio.den: 
+        for i, si in enumerate (self._basis_matrix.T): 
+            if monzo2ratio (si) < 1: 
                 self._basis_matrix[:, i] *= -1
 
     @property
@@ -203,7 +196,10 @@ class Subgroup:
     @classmethod
     def from_ratios (cls, ratios, normalize = True, saturate = False):
         """Constructs a subgroup from a list of ratios. """
-        monzos = column_stack_pad ([ratio2monzo (as_ratio (entry)) for entry in ratios])
+        padded_monzo_list = pad_vector_list (
+            [ratio2monzo (as_ratio (entry)) for entry in ratios])
+        monzos = (np.column_stack (padded_monzo_list) 
+            if padded_monzo_list else np.empty ((1, 0), dtype = int))
         return cls (monzos, normalize = normalize, saturate = saturate)
 
     def to_ratios (self, evaluate = False):
@@ -226,8 +222,7 @@ class Subgroup:
         """Returns a basis matrix for the cokernel. Alias: Subgroup.cokernel. """
         # there's no inverse for this since it won't preserve the torsion
         # and not even the dimension if the subgroup is full-rank
-        return canonicalize (
-            antinullspace (self.basis_matrix), axis = AXIS.ROW)
+        return canonicalize (antinullspace (self.basis_matrix), axis = AXIS.ROW)
 
     cokernel = cokernel_basis
 
@@ -258,7 +253,7 @@ class Subgroup:
         between inharmonic and subgroup tunings for all norms. 
         """
         return (self.is_power ()
-            and np.all (self.basis_matrix[self.basis_matrix != 0] == 1))
+            and all (self.basis_matrix[self.basis_matrix != 0] == 1))
 
     def minimal_prime_subgroup (self):
         """Returns the smallest prime subgroup that contains this subgroup. """
@@ -270,8 +265,10 @@ class Subgroup:
     def reconstruct (self, subgroup_monzos): 
         """
         Reconstructs a subgroup monzo matrix in terms of JI. 
-        Vector/matrix in vector/matrix out. Inverse of Subgroup.represent. 
+        Vector/matrix in vector/matrix out, but the length is cast 
+        to fit the subgroup's length. Inverse of Subgroup.represent. 
         """
+        subgroup_monzos = np.asarray (subgroup_monzos)
 
         # trim/pad zeros
         length1, length2 = subgroup_monzos.shape[0], self.basis_matrix.shape[1]
@@ -282,18 +279,18 @@ class Subgroup:
             else: 
                 raise ValueError ("improper subgroup monzo matrix. ")
         elif length1 < length2: 
-            if subgroup_monzos.ndim == 1: 
-                subgroup_monzos = np.pad (subgroup_monzos, (0, length2 - length1))
-            else: 
-                subgroup_monzos = column_stack_pad (subgroup_monzos.T, length = length2)
+            subgroup_monzos = (np.pad (subgroup_monzos, ((0, length2 - length1), (0, 0)))
+                if subgroup_monzos.ndim == 2 else np.pad (subgroup_monzos, (0, length2 - length1)))
         
         return self.basis_matrix @ subgroup_monzos
 
     def represent (self, monzos): 
         """
         Represents a monzo matrix in terms of the subgroup. 
-        Vector/matrix in vector/matrix out. Inverse of Subgroup.reconstruct. 
+        Vector/matrix in vector/matrix out, but the length is cast 
+        to fit the subgroup's length. Inverse of Subgroup.reconstruct. 
         """
+        monzos = np.asarray (monzos)
 
         # trim/pad zeros
         length1, length2 = monzos.shape[0], self.basis_matrix.shape[0]
@@ -304,10 +301,8 @@ class Subgroup:
             else: 
                 raise ValueError ("improper monzo matrix. ")
         elif length1 < length2: 
-            if monzos.ndim == 1: 
-                monzos = np.pad (monzos, (0, length2 - length1))
-            else: 
-                monzos = column_stack_pad (monzos.T, length = length2)
+            monzos = (np.pad (monzos, ((0, length2 - length1), (0, 0)))
+                if monzos.ndim == 2 else np.pad (monzos, (0, length2 - length1)))
 
         # find the subgroup monzos
         subgroup_monzos = linalg.pinv (self.basis_matrix) @ monzos
@@ -329,22 +324,18 @@ class Subgroup:
     def restrict (self, breeds): 
         """
         Restricts a breed matrix to the subgroup. 
-        Vector/matrix in vector/matrix out. 
+        Vector/matrix in vector/matrix out, but the length is cast 
+        to fit the subgroup's length. 
         """
+        breeds = np.asarray (breeds)
 
         # trim/pad zeros
         length1, length2 = breeds.shape[-1], self.basis_matrix.shape[0]
         if length1 > length2: 
-            split = np.split (breeds, [length2])
-            if np.all (split[1]) == 0: 
-                breeds = split[0]
-            else: 
-                raise ValueError ("improper monzo matrix. ")
+            breeds = breeds.T[:length2].T
         elif length1 < length2: 
-            if breeds.ndim == 1: 
-                breeds = np.pad (breeds, (0, length2 - length1))
-            else: 
-                breeds = row_stack_pad (breeds, length = length2)
+            breeds = (np.pad (breeds, ((0, 0), (0, length2 - length1)))
+                if breeds.ndim == 2 else np.pad (breeds, (0, length2 - length1)))
 
         return breeds @ self.basis_matrix
 
@@ -603,7 +594,7 @@ def ratio2monzo (ratio, *, subgroup = None):
         raise ValueError ("invalid ratio. ")
 
     if subgroup is not None: 
-        warning.warn ("The `subgroup` parameter is deprecated. " \
+        warnings.warn ("The `subgroup` parameter is deprecated. " \
             "Apply Subgroup.represent to the result. ", 
             FutureWarning)
         return subgroup.represent (__ratio2monzo (ratio))

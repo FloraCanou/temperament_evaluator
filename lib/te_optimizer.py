@@ -96,7 +96,7 @@ def __optimizer_main (breeds, target, norm, constraint, destretch, show):
             raise ValueError ("infeasible optimization problem. ")
 
     if destretch is not None:
-        des_monzo = te.ratio2monzo (te.as_ratio (destretch), subgroup = target)
+        des_monzo = target.represent (te.ratio2monzo (te.as_ratio (destretch)))
         if (des_tempered_size := gen @ breeds @ des_monzo) == 0:
             raise ZeroDivisionError ("destretch target is in the nullspace. ")
         else:
