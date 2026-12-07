@@ -106,6 +106,9 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
     # NOTE: "map" is a reserved word
     # in cents for consistency with wrapper_main
 
+    if target is None: 
+        target = te.Subgroup (np.eye (np.asarray (breeds).shape[1], dtype = int))
+
     def __mean (main):
         """
         This mean rejects the extra dimension from the denominator
@@ -119,9 +122,8 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
         else:
             return __mean (np.fabs (main)**norm.order)**(1/norm.order)
 
-    breeds, target = te.setup (breeds, target, axis = te.AXIS.ROW)
     if (inharmonic or target.is_prime ()
-            or norm.wmode == 1 and norm.wstrength == 1 and target.is_prime_power ()):
+            or norm.wmode == 1 and norm.wstrength == 1 and target.is_power ()):
         gen, tuning_projection, tempered_tuning_map, error_projection, error_map = __optimizer_sym (
             breeds, target, norm, constraint, destretch, show)
         error_map_x = norm.val_transform (error_map, target)
@@ -136,7 +138,7 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
         bias = __mean (error_map_mp_x)
 
         just_tuning_map = target.just_tuning_map (scalar = te.SCALAR.CENT)
-        target2mp = te.relative_basis_matrix (target)
+        target2mp = target_mp.represent (target.basis_matrix)
         tempered_tuning_map = tempered_tuning_map_mp @ target2mp
         gen = tempered_tuning_map @ linalg.pinv (breeds)
         error_map = tempered_tuning_map - just_tuning_map

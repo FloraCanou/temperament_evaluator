@@ -527,44 +527,6 @@ def canonicalize (main, saturate = True, axis = AXIS.ROW, *, normalize = None):
 
 canonicalise = canonicalize
 
-# initialization functions
-
-def __get_length (main, axis):
-    """Gets the length along a certain axis."""
-    match axis:
-        case AXIS.ROW:
-            return main.shape[1]
-        case AXIS.COL:
-            return main.shape[0]
-        case AXIS.VEC:
-            return main.size
-
-def setup (main, subgroup, axis):
-    """
-    Returns the default subgroup for a main array if the subgroup is not provided. 
-    Otherwise, tries to match the dimensionalities for a main matrix and a subgroup
-    along a certain axis. 
-    """
-    main = np.asarray (main)
-    length_main = __get_length (main, axis)
-    if subgroup is None: 
-        subgroup = Subgroup (np.eye (length_main, dtype = int))
-    else: 
-        length_subgroup = len (subgroup)
-        if length_main != length_subgroup:
-            warnings.warn ("dimensionalities do not match. " \
-                "Casting to the smaller dimensionality. ")
-            dim = min (length_main, length_subgroup)
-            match axis:
-                case AXIS.ROW:
-                    main = main[:, :dim]
-                case AXIS.COL:
-                    main = main[:dim, :]
-                case AXIS.VEC:
-                    main = main[:dim]
-            subgroup.basis_matrix = subgroup.basis_matrix[:, :dim]
-    return main, subgroup
-
 # conversion functions
 
 def monzo2ratio (monzo, *, subgroup = None):
@@ -656,16 +618,17 @@ def antinullspace (vectors):
     return (np.flip (np.vstack (antinullspace)) 
         if antinullspace else np.array ([], dtype = int))
 
-def breeds2mp (breeds, subgroup):
+def breeds2mp (subgroup_breeds, subgroup):
     """
-    Enter an array of breeds and a subgroup, 
+    Takes an array of subgroup breeds and its subgroup, 
     returns the corresponding array of breeds in the minimal prime subgroup, 
     and the minimal prime subgroup itself. 
     """
-    subgroup2mp = relative_basis_matrix (subgroup)
-    breeds_mp = canonicalize ( #NOTE: antinullspace can introduce contorsion
-        antinullspace (subgroup2mp @ nullspace (breeds)))
-    return breeds_mp, subgroup_mp
+    subgroup_mp = subgroup.minimal_prime_subgroup ()
+    subgroup2mp = subgroup_mp.represent (subgroup.basis_matrix)
+    subgroup_breeds_mp = canonicalize ( #NOTE: antinullspace can introduce contorsion
+        antinullspace (subgroup2mp @ nullspace (subgroup_breeds)))
+    return subgroup_breeds_mp, subgroup_mp
 
 # annotation functions
 
