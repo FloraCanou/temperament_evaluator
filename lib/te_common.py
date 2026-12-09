@@ -39,7 +39,7 @@ def prime_list (length):
         return list (itertools.islice (primes_gen (), length))
 
 class AXIS:
-    ROW, COL, VEC = 0, 1, 2
+    ROW, COL = 0, 1
 
 class SCALAR:
     OCTAVE = 1
@@ -178,7 +178,8 @@ def as_ratio (n):
 class Subgroup:
     """Subgroup profile of ji."""
 
-    def __init__ (self, monzos, *, normalize = True, saturate = False):
+    def __init__ (self, monzos, *, normalize = True, saturate = False): 
+
         # construct the basis matrix
         monzos = np.asarray (monzos)
         self._basis_matrix = canonicalize (
@@ -194,7 +195,7 @@ class Subgroup:
         return self._basis_matrix
 
     @classmethod
-    def from_ratios (cls, ratios, normalize = True, saturate = False):
+    def from_ratios (cls, ratios, *, normalize = True, saturate = False):
         """Constructs a subgroup from a list of ratios. """
         padded_monzo_list = pad_vector_list (
             [ratio2monzo (as_ratio (entry)) for entry in ratios])
@@ -219,7 +220,10 @@ class Subgroup:
         return to_ratios (evaluate = evaluate)
 
     def cokernel_basis (self): 
-        """Returns a basis matrix for the cokernel. Alias: Subgroup.cokernel. """
+        """
+        Returns a basis matrix for the cokernel. Note that trailing zeros 
+        in the basis matrix has an effect here. Alias: Subgroup.cokernel. 
+        """
         # there's no inverse for this since it won't preserve the torsion
         # and not even the dimension if the subgroup is full-rank
         return canonicalize (antinullspace (self.basis_matrix), axis = AXIS.ROW)
@@ -357,9 +361,28 @@ class Subgroup:
             "Use `relative_index` instead. ", FutureWarning)
         return relative_index (self, other)
 
-    def __str__ (self):
-        """Returns its dot notation."""
-        return ".".join (entry.__str__ () for entry in self.to_ratios ())
+    def __str__ (self): 
+        """
+        Returns its dot notation, 
+        and prime limit in L notation if there're trailing zeros. 
+        """
+
+        # dot notation
+        ratio_list = self.to_ratios ()
+        if len (ratio_list) > 1: 
+            dot_notation = ".".join (str (entry) for entry in ratio_list)
+        else: 
+            dot_notation = (str (ratio_list[0]) if ratio_list else "1") + "."
+        
+        # handle trailing zeros
+        if np.all (self.basis_matrix[-1] == 0): 
+            limit = prime_list (self.basis_matrix.shape[0])[-1]
+            note = f"L{limit}"
+            res = dot_notation + " " + note
+        else: 
+            res = dot_notation
+        
+        return res
 
     def __len__ (self):
         """Returns its own rank."""
@@ -502,7 +525,7 @@ def __sat (main):
             normalforms.hermite_normal_form (Matrix (np.flip (main))), dtype = int))
 
     r = Matrix (main).rank ()
-    return np.rint (linalg.inv (__hnf_col (main)[:, :r]) @ main).astype (int)
+    return np.rint (linalg.inv (__hnf_col (main)) @ main).astype (int)
 
 def canonicalize (main, saturate = True, axis = AXIS.ROW, *, normalize = None):
     """
@@ -512,7 +535,7 @@ def canonicalize (main, saturate = True, axis = AXIS.ROW, *, normalize = None):
 
     if normalize is not None: 
         warnings.warn ("The parameter \"normalize\" is deprecated and has no effects. ", \
-        FutureWarning)
+            FutureWarning)
 
     if axis == AXIS.ROW:
         if saturate: 
@@ -638,15 +661,17 @@ def bra (covector):
 def ket (vector):
     return "[" + " ".join (map (str, np.trim_zeros (vector, trim = "b"))) + ">"
 
-def show_monzo_list (monzos, subgroup):
+def show_monzo_list (monzos, *, subgroup = None):
     """
     Takes an array of monzos and show them in a readable manner. 
-    Used to display comma bases and eigenmonzo bases. 
+    Used to display unit-eigeninterval bases. 
     """
+
+    if subgroup is not None: 
+        warnings.warn ("The parameter \"subgroup\" is deprecated and has no effects. ", 
+            FutureWarning)
+
     for entry in monzos.T:
         monzo_str = ket (entry)
-        if subgroup.just_tuning_map () @ np.abs (entry) < 53: # shows the ratio for those < ~1e16
-            ratio = monzo2ratio (entry, subgroup)
-            print (monzo_str, "(" + ratio.__str__ () + ")")
-        else:
-            print (monzo_str)
+        ratio_str = str (monzo2ratio (entry))
+        print (monzo_str, "(" + ratio_str + ")")

@@ -171,11 +171,11 @@ class Temperament:
         def __shift (breeds, tuning_map): 
             # to determine when to flip
             # we define a generalized ploidacot that works for any rank & subgroup
-            # ploid: number of periods per formal equave
+            # * ploid: number of periods per formal equave
             #   which equals the first entry of the mapping
-            # cot: number of generators to reach the current formal prime
+            # * cot: number of generators to reach the current formal prime
             #   which equals the first nonzero entry of the current row
-            # shear: number of periods added to the equave-reduced formal prime
+            # * shear: number of periods added to the equave-reduced formal prime
             #   to reach the stack of generators, modulo cot
             # to perform period shift on the mapping
             # we add to the first row the current row 
@@ -221,7 +221,7 @@ class Temperament:
                 mapping = __reduce (mapping, just_tuning_map)
             case _:
                 warnings.warn ("form not supported, using default (\"none\"). ")
-                return self.form ("none", reduce)
+                return self.form ("none")
         return mapping
 
     def tune (self, optimizer = "main", norm = te.Norm (), inharmonic = False, 
@@ -319,7 +319,7 @@ class Temperament:
         nondegenerate subgroup temperaments supported. 
         """
         do_inharmonic = (inharmonic or self.domain.is_prime ()
-            or norm.wmode == 1 and norm.wstrength == 1 and self.domain.is_prime_power ())
+            or norm.wmode == 1 and norm.wstrength == 1 and self.domain.is_power ())
         if not do_inharmonic and te.relative_index (self.domain) == np.inf:
             raise ValueError ("this measure is only defined on nondegenerate subgroups. ")
         
@@ -329,17 +329,20 @@ class Temperament:
     def __complexity (cls, subgroup_breeds, subgroup, ntype, norm, inharmonic):
         if inharmonic:
             index = 1
-        else:
-            subgroup_breeds, subgroup = te.breeds2mp (subgroup_breeds, subgroup)
-            index = te.relative_index (subgrouup)
-        r, d = subgroup_breeds.shape #rank and dimensionality
+            subgroup_breeds_c, subgroup_c = subgroup_breeds, subgroup
+        else: 
+            index = te.relative_index (subgroup)
+            subgroup_breeds_c, subgroup_c = te.breeds2mp (subgroup_breeds, subgroup)
+        r, d = subgroup_breeds_c.shape #rank and dimensionality
 
-        if norm.order == 2: # for euclidean norms, more performant
-            subgroup_breeds_x = norm.val_transform (subgroup_breeds, subgroup)
-            complexity = np.sqrt (linalg.det (subgroup_breeds_x @ subgroup_breeds_x.T)) / index
+        if norm.order == 2: #for euclidean norms, more performant
+            subgroup_breeds_x = norm.val_transform (subgroup_breeds_c, subgroup_c)
+            complexity = np.sqrt (linalg.det (subgroup_breeds_x @ subgroup_breeds_x.T))
         else:
-            complexity = linalg.norm (__wedgie (
-                subgroup_breeds, subgroup, norm).squeeze (), ord = norm.order) / index
+            complexity = linalg.norm (
+                __wedgie (subgroup_breeds_c, subgroup_c, norm).squeeze (), ord = norm.order)
+        
+        complexity /= index
         
         match ntype.lower ():
             case "breed": # Graham Breed's RMS (default)
@@ -369,24 +372,25 @@ class Temperament:
 
     @classmethod
     def __error (cls, subgroup_breeds, subgroup, ntype, norm, inharmonic, scalar):
-        if not inharmonic: 
-            subgroup_breeds, subgroup = te.breeds2mp (subgroup_breeds, subgroup)
-        r, d = subgroup_breeds.shape #rank and dimensionality
-        just_tuning_map = subgroup.just_tuning_map (scalar)
+        if inharmonic: 
+            subgroup_breeds_c, subgroup_c = subgroup_breeds, subgroup
+        else: 
+            subgroup_breeds_c, subgroup_c = te.breeds2mp (subgroup_breeds, subgroup)
+        r, d = subgroup_breeds_c.shape #rank and dimensionality
+        just_tuning_map_c = subgroup_c.just_tuning_map (scalar)
 
-        if norm.order == 2: # for euclidean norms, more performant
-            just_tuning_map_x = norm.val_transform (just_tuning_map, subgroup)
-            subgroup_breeds_x = norm.val_transform (subgroup_breeds, subgroup)
+        if norm.order == 2:# for euclidean norms, more performant
+            just_tuning_map_x = norm.val_transform (just_tuning_map_c, subgroup_c)
+            subgroup_breeds_x = norm.val_transform (subgroup_breeds_c, subgroup_c)
             error_map_x = (just_tuning_map_x @ linalg.pinv (subgroup_breeds_x) @ subgroup_breeds_x
                 - just_tuning_map_x)
-            # error = linalg.norm (error_map_x) #same
-            error = np.sqrt (error_map_x @ error_map_x.T)
+            error = np.sqrt (error_map_x @ error_map_x.T) #equivalent to linalg.norm (error_map_x)
         else:
             from . import te_optimizer as te_opt
-            _, _, error_map = te_opt.__optimizer_main (subgroup_breeds, subgroup, 
+            _, _, error_map = te_opt.__optimizer_main (subgroup_breeds_c, subgroup_c, 
                 norm = norm, constraint = None, destretch = None, show = False)
-            error_map *= scalar / te.SCALAR.CENT #optimizer always returns values in cents
-            error_map_x = norm.val_transform (error_map, subgroup)
+            error_map_c *= scalar / te.SCALAR.CENT #optimizer always returns values in cents
+            error_map_x = norm.val_transform (error_map_c, subgroup_c)
             error = linalg.norm (error_map_x, ord = norm.order)
         
         match ntype.lower (): 
