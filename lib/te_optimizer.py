@@ -19,7 +19,7 @@ def wrapper_main (breeds, target = None, norm = te.Norm (), inharmonic = False,
     # doesn't improve accuracy for most main-sequence temperaments
 
     if target is None: 
-        target = te.Subgroup (np.eye (np.asarray (breeds).shape[1], dtype = int))
+        target = te.Subgroup (np.eye (np.asarray (breeds).shape[-1], dtype = int))
 
     def __mean (main):
         """
@@ -109,4 +109,4 @@ def __optimizer_main (breeds, target, norm, constraint, destretch, show):
 
     return gen, tempered_tuning_map, error_map
 
-__optimiser_main = __optimizer_main
+_optimizer_main = __optimizer_main

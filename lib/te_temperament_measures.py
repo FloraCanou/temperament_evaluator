@@ -62,7 +62,7 @@ class Temperament:
         Constructs a temperament from its kernel. 
         Deprecated since v2.0.0. Construct the temperament directly. 
         """
-        warnings.warn ("`Temperament.from_comma_space` is deprecated", \
+        warnings.warn ("`Temperament.from_comma_space` is deprecated. " \
             "Construct the temperament directly. ", FutureWarning)
         if target is None: 
             target = te.Subgroup (np.eye (np.asarray (commas).shape[0], dtype = int))
@@ -77,7 +77,7 @@ class Temperament:
                 global te_sym
                 from . import te_symbolic as te_sym
             except ImportError:
-                warnings.warn ("Module te_symbolic.py not found. Using main optimizer. ")
+                warnings.warn ("Cannot import module te_symbolic.py. Using main optimizer. ")
                 return False
             return True
         else:
@@ -93,10 +93,7 @@ class Temperament:
                 weight_text = "equilateral"
             else:
                 if norm.wmode == 1: 
-                    if norm.skew == 1: 
-                        weight_text = "weil"
-                    else:
-                        weight_text = "tenney"
+                    weight_text = "weil" if norm.skew == 1 else "tenney"
                     if norm.wstrength != 1: 
                         weight_text += f"[{norm.wstrength}]"
                 elif norm.wmode == 0:
@@ -226,10 +223,7 @@ class Temperament:
 
     def tune (self, optimizer = "main", norm = te.Norm (), inharmonic = False, 
             constraint = None, destretch = None, ftype = None): 
-        """
-        Gives the tuning. 
-        Calls either wrapper_main or wrapper_sym. 
-        """
+        """Gives the tuning. Calls either wrapper_main or wrapper_sym. """
 
         # check optimizer applicability and availability
         if optimizer.lower () == "sym" and not self.__check_sym (norm.order):
@@ -273,10 +267,17 @@ class Temperament:
 
         return gen, tempered_tuning_map, error_map
 
-    optimise = tune
-    optimize = tune
-    analyze = tune
-    analyse = tune
+    def optimize (self, optimizer = "main", norm = te.Norm (), inharmonic = False, 
+            constraint = None, destretch = None, ftype = None): 
+        """Alias of Temperament.tune. Deprecated since v2.0.0. """
+        warnings.warn ("Temperament.optimize, Temperament.optimise, Temperament.analyse, " \
+            "and Temperament.analyze are deprecated. Use Temperament.tune instead. ", 
+            FutureWarning)
+        return self.tune (optimizer, norm, inharmonic, constraint, destretch, ftype)
+
+    optimise = optimize
+    analyse = optimize
+    analyze = optimize
 
     def wedgie (self, norm = te.Norm (wmode = 0, wstrength = 0), show = True):
         """
@@ -340,7 +341,8 @@ class Temperament:
             complexity = np.sqrt (linalg.det (subgroup_breeds_x @ subgroup_breeds_x.T))
         else:
             complexity = linalg.norm (
-                __wedgie (subgroup_breeds_c, subgroup_c, norm).squeeze (), ord = norm.order)
+                cls.__wedgie (subgroup_breeds_c, subgroup_c, norm).squeeze (), 
+                ord = norm.order)
         
         complexity /= index
         
@@ -379,7 +381,7 @@ class Temperament:
         r, d = subgroup_breeds_c.shape #rank and dimensionality
         just_tuning_map_c = subgroup_c.just_tuning_map (scalar)
 
-        if norm.order == 2:# for euclidean norms, more performant
+        if norm.order == 2: #for euclidean norms, more performant
             just_tuning_map_x = norm.val_transform (just_tuning_map_c, subgroup_c)
             subgroup_breeds_x = norm.val_transform (subgroup_breeds_c, subgroup_c)
             error_map_x = (just_tuning_map_x @ linalg.pinv (subgroup_breeds_x) @ subgroup_breeds_x
@@ -387,7 +389,7 @@ class Temperament:
             error = np.sqrt (error_map_x @ error_map_x.T) #equivalent to linalg.norm (error_map_x)
         else:
             from . import te_optimizer as te_opt
-            _, _, error_map = te_opt.__optimizer_main (subgroup_breeds_c, subgroup_c, 
+            _, _, error_map_c = te_opt._optimizer_main (subgroup_breeds_c, subgroup_c, 
                 norm = norm, constraint = None, destretch = None, show = False)
             error_map_c *= scalar / te.SCALAR.CENT #optimizer always returns values in cents
             error_map_x = norm.val_transform (error_map_c, subgroup_c)

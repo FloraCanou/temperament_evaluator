@@ -44,10 +44,10 @@ def et_sequence (temp, ntype = "breed", norm = te.Norm (), inharmonic = False,
     def __gpv_roll (subgroup_breed, tuning_map):
         """Simplified GPV roller."""
         for i in range (1, len (tuning_map) + 1):
-            subgroup_breed_copy = subgroup_breed.copy ()
-            subgroup_breed_copy[-i] += 1
-            if __is_gpv (subgroup_breed_copy, tuning_map):
-                return subgroup_breed_copy
+            subgroup_breed_c = subgroup_breed.copy ()
+            subgroup_breed_c[-i] += 1
+            if __is_gpv (subgroup_breed_c, tuning_map):
+                return subgroup_breed_c
         else:
             raise NotImplementedError ("this nontrivial tuning map cannot be processed. ")
 
@@ -136,10 +136,10 @@ def __gpv_roll_recursive (subgroup_breed, tuning_map, n = 1):
     else:
         u = 1 if n > 0 else -1
         for i in range (1, len (tuning_map) + 1):
-            subgroup_breed_copy = subgroup_breed.copy ()
-            subgroup_breed_copy[-i] += u
-            if __is_gpv (subgroup_breed_copy, tuning_map):
-                return __gpv_roll_recursive (subgroup_breed_copy, tuning_map, n - u)
+            subgroup_breed_c = subgroup_breed.copy ()
+            subgroup_breed_c[-i] += u
+            if __is_gpv (subgroup_breed_c, tuning_map):
+                return __gpv_roll_recursive (subgroup_breed_c, tuning_map, n - u)
         else:
             raise NotImplementedError ("this nontrivial tuning map cannot be processed. ")
 

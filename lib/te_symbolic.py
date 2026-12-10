@@ -107,7 +107,7 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
     # in cents for consistency with wrapper_main
 
     if target is None: 
-        target = te.Subgroup (np.eye (np.asarray (breeds).shape[1], dtype = int))
+        target = te.Subgroup (np.eye (np.asarray (breeds).shape[-1], dtype = int))
 
     def __mean (main):
         """
@@ -163,7 +163,7 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
             unit_eigenmonzos = np.column_stack (
                 [te.__matrix2array (te.__reduce_fraction (entry)) 
                 for entry in frac_unit_eigenmonzos])
-            te.show_monzo_list (unit_eigenmonzos, target)
+            te.show_monzo_list (target.reconstruct (unit_eigenmonzos))
         else:
             print ("Projection maps not shown. ")
         print (f"Tuning error: {error:.6f} (¢)",
