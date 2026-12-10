@@ -73,15 +73,21 @@ class NormSym (te.Norm):
             - kr*Matrix.ones (len (primes), len (primes))).row_join (
                 r*Matrix.ones (len (primes), 1))
 
-    def val_transform_sym (self, vals, subgroup): 
+    def val_transform_sym (self, subgroup_vals, subgroup = None): 
         """Returns the transformed val matrix. """
-        primes = Matrix ([Rational (r.num, r.den) for r in subgroup.to_ratios ()])
-        return vals @ self.__val_weight_sym (primes) @ self.__val_skew_sym (primes)
+        primes = Matrix ([Rational (r.num, r.den) for r in (
+            (subgroup.to_ratios (evaluate = False) 
+            if subgroup is not None else prime_list (subgroup_vals.shape[-1]))
+        )])
+        return subgroup_vals @ self.__val_weight_sym (primes) @ self.__val_skew_sym (primes)
 
-    def interval_transform_sym (self, intervals, subgroup): 
+    def interval_transform_sym (self, subgroup_intervals, subgroup = None): 
         """Returns the transformed interval matrix. """
-        primes = Matrix ([Rational (r.num, r.den) for r in subgroup.to_ratios ()])
-        return self.__interval_skew_sym (primes) @ self.__interval_weight_sym (primes) @ intervals
+        primes = Matrix ([Rational (r.num, r.den) for r in (
+            (subgroup.to_ratios (evaluate = False) 
+            if subgroup is not None else prime_list (subgroup_vals.shape[-1]))
+        )])
+        return self.__interval_skew_sym (primes) @ self.__interval_weight_sym (primes) @ subgroup_intervals
 
     def val_transformer (self, subgroup):
         """Returns the val transformation matrix. """
@@ -150,7 +156,8 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
             # but we're only interested in eigenvectors of unit eigenvalue
             frac_unit_eigenmonzos = tuning_projection.eigenvects ()[-1][-1]
             unit_eigenmonzos = np.column_stack (
-                [te.__matrix2array (entry) for entry in frac_unit_eigenmonzos])
+                [te.__matrix2array (te.__reduce_fraction (entry)) 
+                for entry in frac_unit_eigenmonzos])
             te.show_monzo_list (unit_eigenmonzos, target)
         else:
             print ("Projection maps not shown. ")

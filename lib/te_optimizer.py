@@ -107,4 +107,4 @@ def __optimizer_main (breeds, target, norm, constraint, destretch, show):
 
     return gen, tempered_tuning_map, error_map
 
-__optimiser_main = __optimizer_main
+_optimizer_main = __optimizer_main

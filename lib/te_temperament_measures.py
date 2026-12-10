@@ -31,7 +31,7 @@ class Temperament:
                 global te_sym
                 from . import te_symbolic as te_sym
             except ImportError:
-                warnings.warn ("Module te_symbolic.py not found. Using main optimizer. ")
+                warnings.warn ("Cannot import module te_symbolic.py. Using main optimizer. ")
                 return False
             return True
         else:
@@ -47,10 +47,7 @@ class Temperament:
                 weight_text = "equilateral"
             else:
                 if norm.wmode == 1: 
-                    if norm.skew == 1: 
-                        weight_text = "weil"
-                    else:
-                        weight_text = "tenney"
+                    weight_text = "weil" if norm.skew == 1 else "tenney"
                     if norm.wstrength != 1: 
                         weight_text += f"[{norm.wstrength}]"
                 elif norm.wmode == 0:
@@ -125,11 +122,11 @@ class Temperament:
         def __shift (breeds, tuning_map): 
             # to determine when to flip
             # we define a generalized ploidacot that works for any rank & subgroup
-            # ploid: number of periods per formal equave
+            # * ploid: number of periods per formal equave
             #   which equals the first entry of the mapping
-            # cot: number of generators to reach the current formal prime
+            # * cot: number of generators to reach the current formal prime
             #   which equals the first nonzero entry of the current row
-            # shear: number of periods added to the equave-reduced formal prime
+            # * shear: number of periods added to the equave-reduced formal prime
             #   to reach the stack of generators, modulo cot
             # to perform period shift on the mapping
             # we add to the first row the current row 
@@ -175,15 +172,12 @@ class Temperament:
                 mapping = __reduce (mapping, just_tuning_map)
             case _:
                 warnings.warn ("form not supported, using default (\"none\"). ")
-                return self.form ("none", reduce)
+                return self.form ("none")
         return mapping
 
     def tune (self, optimizer = "main", norm = te.Norm (), inharmonic = False, 
             constraint = None, destretch = None, ftype = None): 
-        """
-        Gives the tuning. 
-        Calls either wrapper_main or wrapper_sym. 
-        """
+        """Gives the tuning. Calls either wrapper_main or wrapper_sym. """
 
         # check optimizer applicability and availability
         if optimizer.lower () == "sym" and not self.__check_sym (norm.order):
@@ -281,31 +275,34 @@ class Temperament:
             or norm.wmode == 1 and norm.wstrength == 1 and self.subgroup.is_prime_power ())
         if not do_inharmonic and self.subgroup.index () == np.inf:
             raise ValueError ("this measure is only defined on nondegenerate subgroups. ")
+        
         return self.__complexity (ntype, norm, do_inharmonic)
 
     def __complexity (self, ntype, norm, inharmonic):
-        if inharmonic:
-            mapping, subgroup = self.mapping, self.subgroup
+        if inharmonic: 
             index = 1
+            mapping, subgroup = self.mapping, self.subgroup
         else:
-            mapping, subgroup = te.breeds2mp (self.mapping, self.subgroup)
             index = self.subgroup.index ()
+            mapping, subgroup = te.breeds2mp (self.mapping, self.subgroup)
         r, d = mapping.shape #rank and dimensionality
 
-        if norm.order == 2: # for euclidean norms, more performant
+        if norm.order == 2: #for euclidean norms, more performant
             mapping_x = norm.val_transform (mapping, subgroup)
-            complexity = np.sqrt (linalg.det (mapping_x @ mapping_x.T)) / index
+            complexity = np.sqrt (linalg.det (mapping_x @ mapping_x.T))
         else:
             complexity = linalg.norm (
-                self.__wedgie (mapping, subgroup, norm).squeeze (), ord = norm.order) / index
+                self.__wedgie (mapping, subgroup, norm).squeeze (), ord = norm.order)
         
+        complexity /= index
+
         match ntype.lower ():
             case "breed": # Graham Breed's RMS (default)
                 complexity *= 1/(d**r)**(1/norm.order)
             case "smith": # Gene Ward Smith's RMS
                 complexity *= 1/(math.comb (d, r))**(1/norm.order)
             case "sintel": # Sintel
-                complexity *= 1/linalg.det (norm.val_transform (np.eye (d), subgroup)[:,:d])**(r/d)
+                complexity *= 1/linalg.det (norm.val_transform (np.eye (d), self.subgroup)[:,:d])**(r/d)
             case "none":
                 pass
             case _:
@@ -322,6 +319,7 @@ class Temperament:
         """
         do_inharmonic = (inharmonic or self.subgroup.is_prime ()
             or norm.wmode == 1 and norm.wstrength == 1 and self.subgroup.is_prime_power ())
+        
         return self.__error (ntype, norm, do_inharmonic, scalar)
 
     def __error (self, ntype, norm, inharmonic, scalar):
@@ -341,7 +339,7 @@ class Temperament:
             error = np.sqrt (error_map_x @ error_map_x.T)
         else:
             from . import te_optimizer as te_opt
-            _, _, error_map = te_opt.__optimizer_main (mapping, subgroup, 
+            _, _, error_map = te_opt._optimizer_main (mapping, subgroup, 
                 norm = norm, constraint = None, destretch = None, show = False)
             error_map *= scalar / te.SCALAR.CENT #optimizer always returns values in cents
             error_map_x = norm.val_transform (error_map, subgroup)
@@ -361,7 +359,7 @@ class Temperament:
                 # this factor will be canceled out in logflat badness
                 # when we divide it by the norm of jtm
                 error *= 1/(d**(1/norm.order)
-                    * linalg.det (norm.val_transform (np.eye (d), subgroup)[:,:d])**(1/d))
+                    * linalg.det (norm.val_transform (np.eye (d), self.subgroup)[:,:d])**(1/d))
             case "none":
                 pass
             case _:
