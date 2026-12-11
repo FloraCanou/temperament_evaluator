@@ -213,12 +213,6 @@ class Subgroup:
             ratio_list.append (ratio)
         return ratio_list
 
-    def ratios (self, evaluate = False): 
-        """Alias of to_ratios. Deprecated since v1.19.0. """
-        warnings.warn ("`Subgroup.ratios` is deprecated. " \
-            "Use `Subgroup.to_ratios` instead. ", FutureWarning)
-        return to_ratios (evaluate = evaluate)
-
     def cokernel_basis (self): 
         """
         Returns a basis matrix for the cokernel. Note that trailing zeros 
