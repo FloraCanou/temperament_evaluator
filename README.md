@@ -41,7 +41,15 @@ To construct a temperament
 
 ```
 # magic
-temp = Temperament ([[1, 0, 2, -1], [0, 5, 1, 12]]) 
+temp = Temperament (
+    Subgroup.from_ratios ([2, 3, 5, 7]), 
+    Subgroup.from_ratios (["225/224", "245/243"])) 
+```
+
+To find the canonical subgroup mapping and comma basis for the temperament
+```
+temp.mapping
+temp.comma_basis
 ```
 
 To tune the temperament
@@ -71,16 +79,10 @@ To find the wedgie for the temperament
 temp.wedgie ()
 ```
 
-To find a comma basis for the temperament
-```
-temp.comma_basis ()
-```
-
 To find the optimal GPV sequence for the temperament
 
 ```
-et_sequence (
-    temp.comma_basis (show = False), cond = "error", search_range = 300)
+et_sequence (temp, cond = "error", search_range = 300)
 ```
 
 ### Alternative ways to construct temperaments
@@ -96,30 +98,28 @@ temp = et_construct (["14c", "17c"], Subgroup.from_ratios ([2, 3, 5, 7]))
 temp = et_construct (["b4", "b13"], Subgroup.from_ratios ([3, 5, 7]))
 ```
 
-To construct a temperament from a comma basis
+To construct a temperament from a subgroup mapping or comma basis
 
 ```
 # squares
-temp = Temperament.from_comma_space (
-    Subgroup.from_ratios (["81/80", "2401/2400"]))
+temp = Temperament.from_mapping (np.array ([[1, -1, -8, -3], [0, 4, 16, 9]]), 
+    domain = Subgroup.from_ratios ([2, 3, 5, 7]))
 ```
 ```
 # bps
-temp = Temperament.from_comma_space (
-    Subgroup.from_ratios (["245/243"]), Subgroup.from_ratios ([3, 5, 7]))
+temp = Temperament.from_comma_basis (np.column_stack ([[-5, 1, 2]]), 
+    domain = Subgroup.from_ratios ([3, 5, 7]))
 ```
 
 ### Lattice-related functions
 
-This is mainly used to find the octave-equivalent interval temperamental complexity spectrum. To do this, we need to construct the temperament with `te_lattice.TemperamentLattice`. Here we're demonstrating using tridecimal history. 
+This is mainly used to find the octave-equivalent interval temperamental complexity spectrum. To do this, we need to call `temperamental_complexity_spectrum` with a `temp` and `monzo` array. Here we're demonstrating using tridecimal history. 
 
 ```
 # tridecimal history
-temp = TemperamentLattice (
-    [[1, 2, 0, 0, 1, 2], 
-    [0, 6, 0, -7, -2, 9], 
-    [0, 0, 1, 1, 1, 1]]
-)
-temp.temperamental_complexity_spectrum (
-    diamond_monzos_gen (15, eq = 2, comp = False), oe = True)
+temp = Temperament (
+    Subgroup.from_ratios ([2, 3, 5, 7, 11, 13]), 
+    Subgroup.from_ratios (["364/363", "441/440", "676/675"]))
+temperamental_complexity_spectrum (
+    temp, diamond_monzos_gen (15, eq = 2, comp = False), oe = True)
 ```

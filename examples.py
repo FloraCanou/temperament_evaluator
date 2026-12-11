@@ -15,6 +15,10 @@ temp = Temperament (
     Subgroup.from_ratios ([2, 3, 5, 7]), 
     Subgroup.from_ratios (["225/224", "245/243"])) 
 
+## to find the canonical subgroup mapping and comma basis for the temperament
+temp.mapping
+temp.comma_basis
+
 ## to tune the temperament
 ### cte tuning
 temp.tune (constraint = Subgroup.from_ratios ([2])) 
@@ -25,7 +29,7 @@ temp.tune (norm = Norm (skew = 1), constraint = Subgroup.from_ratios ([2]))
 ### pote tuning
 temp.tune (destretch = Ratio (2, 1)) 
 
-## to find the te temperament measures
+## to find the temperament measures
 temp.temperament_measures (ntype = "sintel") 
 
 ## to find the wedgie for the temperament
@@ -46,11 +50,13 @@ temp = et_construct (["b4", "b13"], Subgroup.from_ratios ([3, 5, 7]))
 temp.temperament_measures (ntype = "sintel")
 
 ## to construct a temperament from a subgroup mapping
-temp = Temperament.from_mapping (np.array ([[1, 1, 2], [0, 2, -1]]), 
-    domain = Subgroup.from_ratios ([3, 5, 7]))
+### squares
+temp = Temperament.from_mapping (np.array ([[1, -1, -8, -3], [0, 4, 16, 9]]), 
+    domain = Subgroup.from_ratios ([2, 3, 5, 7]))
 temp.temperament_measures (ntype = "sintel")
 
 ## to construct a temperament from a subgroup comma basis
+### bps
 temp = Temperament.from_comma_basis (np.column_stack ([[-5, 1, 2]]), 
     domain = Subgroup.from_ratios ([3, 5, 7]))
 temp.temperament_measures (ntype = "sintel")
