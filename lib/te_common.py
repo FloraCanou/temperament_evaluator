@@ -237,12 +237,6 @@ class Subgroup:
             ratio_list.append (ratio)
         return ratio_list
 
-    def ratios (self, evaluate = False): 
-        """Alias of to_ratios. Deprecated since v1.19.0. """
-        warnings.warn ("`ratios` is deprecated. " \
-            "Use `to_ratios` instead. ", FutureWarning)
-        return to_ratios (evaluate = evaluate)
-
     def basis_matrix_to (self, other):
         """
         Returns the basis matrix with respect to another subgroup.
