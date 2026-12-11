@@ -1,6 +1,6 @@
 # © 2020-2026 Flora Canou
 # This work is licensed under the GNU General Public License version 3.
-# Version 1.21.1
+# Version 1.22.0
 
 import re, itertools, functools, warnings
 import numpy as np
