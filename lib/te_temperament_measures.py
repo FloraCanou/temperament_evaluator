@@ -310,10 +310,6 @@ class Temperament:
         return np.array ([linalg.det (subgroup_breeds_x[:, entry]) 
             for entry in combinations], ndmin = r)
 
-    def show (self):
-        """Displays the domain and kernel. """
-        print (f"Domain: {self.domain}", f"Kernel: {self.kernel}", sep = "\n")
-
     def complexity (self, ntype = "breed", norm = te.Norm (), inharmonic = False):
         """
         Returns the temperament's complexity, 

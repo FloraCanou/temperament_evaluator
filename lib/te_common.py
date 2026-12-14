@@ -2,7 +2,7 @@
 # This work is licensed under the GNU General Public License version 3.
 # Version 2.0.0
 
-import fractions, functools, itertools, warnings
+import fractions, functools, itertools, math, warnings
 import numpy as np
 from scipy import linalg
 from sympy.matrices import Matrix, normalforms
@@ -39,11 +39,15 @@ def prime_list (length):
         return list (itertools.islice (primes_gen (), length))
 
 class AXIS:
-    ROW, COL = 0, 1
+    ROW = 0
+    COL = 1
 
 class SCALAR:
     OCTAVE = 1
     CENT = 1200
+
+class LIMIT: 
+    MAX_DIGITS = 24
 
 def as_list (main): 
     """Converts the input to a list. Existing lists are not copied. """
@@ -170,6 +174,10 @@ class Ratio (fractions.Fraction):
 
     def __eq_complement (self, eq):    
         return Ratio (self.den*eq.num, self.num*eq.den)
+
+    def _digits (ratio): 
+        """Returns the approximate number of decimal digits for the ratio. """
+        return int (math.log10 (abs (ratio.num))) + int (math.log10 (abs (ratio.den)))
 
 def as_ratio (n):
     """Returns a Ratio object. Existing Ratio objects are not copied. """
@@ -361,10 +369,13 @@ class Subgroup:
         and prime limit in L notation if there're trailing zeros. 
         """
 
-        # dot notation
         ratio_list = self.to_ratios ()
+        if any (ratio._digits () > LIMIT.MAX_DIGITS for ratio in ratio_list): 
+            return f"(has basis element > {LIMIT.MAX_DIGITS} digits)"
+        
+        # dot notation
         if len (ratio_list) > 1: 
-            dot_notation = ".".join (str (entry) for entry in ratio_list)
+            dot_notation = ".".join (map (str, ratio_list))
         else: 
             dot_notation = (str (ratio_list[0]) if ratio_list else "1") + "."
         
@@ -649,11 +660,11 @@ def breeds2mp (subgroup_breeds, subgroup):
 
 # annotation functions
 
-def bra (covector):
-    return "<" + " ".join (map (str, np.trim_zeros (covector, trim = "b"))) + "]"
+def bra (vector):
+    return "<" + " ".join (map (str, vector)) + "]"
 
 def ket (vector):
-    return "[" + " ".join (map (str, np.trim_zeros (vector, trim = "b"))) + ">"
+    return "[" + " ".join (map (str, vector)) + ">"
 
 def show_monzo_list (monzos, *, subgroup = None):
     """
@@ -665,7 +676,12 @@ def show_monzo_list (monzos, *, subgroup = None):
         warnings.warn ("The parameter \"subgroup\" is deprecated and has no effects. ", 
             FutureWarning)
 
-    for entry in monzos.T:
-        monzo_str = ket (entry)
-        ratio_str = str (monzo2ratio (entry))
-        print (monzo_str, "(" + ratio_str + ")")
+    for monzo in monzos.T:
+        monzo_str = ket (np.trim_zeros (monzo, trim = "b"))
+        ratio = monzo2ratio (monzo)
+        if ratio._digits () <= LIMIT.MAX_DIGITS: 
+            note = f"({ratio})"
+            res = monzo_str + " " + note
+        else: 
+            res = monzo_str
+        print (res)
