@@ -37,7 +37,7 @@ def diamond_monzos_gen (limit, eq = None, excl = [], comp = True, sort = None):
     Enter a limit and an equave, returns an array of monzos
     for the corresponding tonality diamond. 
     """
-    excl = te.as_list (excl)
+    excl = te._as_list (excl)
     ratio_list = []
     for num in range (1, limit + 1):
         if num in excl or eq and num % eq == 0:
@@ -56,5 +56,5 @@ def diamond_monzos_gen (limit, eq = None, excl = [], comp = True, sort = None):
                 
     if sort == "size":
         ratio_list.sort ()
-    return np.column_stack (te.pad_vector_list (
+    return np.column_stack (te._pad_vector_list (
         [te.ratio2monzo (entry) for entry in ratio_list]))

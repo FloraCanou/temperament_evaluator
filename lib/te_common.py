@@ -9,7 +9,7 @@ from sympy.matrices import Matrix, normalforms
 from sympy import gcd
 np.set_printoptions (suppress = True, linewidth = 256, precision = 3)
 
-def primes_gen ():
+def _primes_gen ():
     """
     Prime number generator. Infinite sieve of Erathosthenes from
     https://eli.thegreenplace.net/2023/my-favorite-prime-number-generator/. 
@@ -29,14 +29,14 @@ def primes_gen ():
 # stock prime list, up to the 24th (89)
 # create on start
 PRIME_LIST_LEN = 24
-PRIME_LIST = list (itertools.islice (primes_gen (), PRIME_LIST_LEN))
+PRIME_LIST = list (itertools.islice (_primes_gen (), PRIME_LIST_LEN))
 
-def prime_list (length): 
+def _prime_list (length): 
     """Returns the list of prime numbers of a specified length. """
     if length <= len (PRIME_LIST): 
         return PRIME_LIST[:length]
     else: 
-        return list (itertools.islice (primes_gen (), length))
+        return list (itertools.islice (_primes_gen (), length))
 
 class AXIS:
     ROW = 0
@@ -49,7 +49,7 @@ class SCALAR:
 class LIMIT: 
     MAX_DIGITS = 24
 
-def as_list (main): 
+def _as_list (main): 
     """Converts the input to a list. Existing lists are not copied. """
     if isinstance (main, list):
         return main
@@ -59,7 +59,7 @@ def as_list (main):
         except TypeError:
             return [main]
 
-def pad_vector_list (vector_list, length = None): 
+def _pad_vector_list (vector_list, length = None): 
     """
     Pads a list of vectors with zeros to a specified length. 
     Used for forming matrices from a list of varied-length vectors. 
@@ -205,7 +205,7 @@ class Subgroup:
     @classmethod
     def from_ratios (cls, ratios, *, normalize = True, saturate = False):
         """Constructs a subgroup from a list of ratios. """
-        padded_monzo_list = pad_vector_list (
+        padded_monzo_list = _pad_vector_list (
             [ratio2monzo (as_ratio (entry)) for entry in ratios])
         monzos = (np.column_stack (padded_monzo_list) 
             if padded_monzo_list else np.empty ((1, 0), dtype = int))
@@ -234,7 +234,7 @@ class Subgroup:
 
     def just_tuning_map (self, scalar = SCALAR.OCTAVE): #in octaves by default
         """Returns the just tuning map for the basis. """
-        primes = prime_list (self.basis_matrix.shape[0])
+        primes = _prime_list (self.basis_matrix.shape[0])
         return scalar*(np.log2 (primes) @ self.basis_matrix)
 
     def is_power (self):
@@ -381,7 +381,7 @@ class Subgroup:
         
         # handle trailing zeros
         if np.all (self.basis_matrix[-1] == 0): 
-            limit = prime_list (self.basis_matrix.shape[0])[-1]
+            limit = _prime_list (self.basis_matrix.shape[0])[-1]
             note = f"L{limit}"
             res = dot_notation + " " + note
         else: 
@@ -428,7 +428,7 @@ class Norm:
 
     def __init__ (self, wtype = None, wmode = 1, wstrength = 1, skew = 0, order = 2):
         if wtype: 
-            wmode, wstrength = self.__presets (wtype)
+            wmode, wstrength = self._presets (wtype)
         
         self.wmode = wmode
         self.wstrength = wstrength
@@ -436,7 +436,7 @@ class Norm:
         self.order = order
 
     @staticmethod
-    def __presets (wtype):
+    def _presets (wtype):
         match wtype.lower (): 
             case "tenney":
                 wmode, wstrength = 1, 1
@@ -449,7 +449,7 @@ class Norm:
                 wmode, wstrength = 1, 1
         return wmode, wstrength
 
-    def __weight_vec (self, primes):
+    def _weight_vec (self, primes):
         """Returns the interval weight vector for a list of formal primes. """
 
         if not isinstance (self.wmode, (int, np.integer)):
@@ -467,15 +467,15 @@ class Norm:
 
         return (modal_weighter (np.asarray (primes), wmode)/2)**wstrength
 
-    def __interval_weight (self, primes):
+    def _interval_weight (self, primes):
         """Returns the interval weight matrix for a list of formal primes. """
-        return np.diag (self.__weight_vec (primes))
+        return np.diag (self._weight_vec (primes))
 
-    def __val_weight (self, primes):
+    def _val_weight (self, primes):
         """Returns the val weight matrix for a list of formal primes. """
-        return np.diag (1/self.__weight_vec (primes))
+        return np.diag (1/self._weight_vec (primes))
 
-    def __interval_skew (self, primes):
+    def _interval_skew (self, primes):
         """Returns the interval skew matrix for a list of formal primes. """
         if self.skew == 0:
             return np.eye (len (primes))
@@ -484,7 +484,7 @@ class Norm:
         else:
             raise NotImplementedError ("Skew only works with Euclidean norm as of now.")
 
-    def __val_skew (self, primes):
+    def _val_skew (self, primes):
         """Returns the val skew matrix for a list of formal primes. """
         if self.skew == 0:
             return np.eye (len (primes))
@@ -502,35 +502,35 @@ class Norm:
     def val_transform (self, subgroup_vals, subgroup = None): 
         """Returns the transformed subgroup-val matrix. """
         primes = (subgroup.to_ratios (evaluate = True) 
-            if subgroup is not None else prime_list (subgroup_vals.shape[-1]))
-        return subgroup_vals @ self.__val_weight (primes) @ self.__val_skew (primes)
+            if subgroup is not None else _prime_list (subgroup_vals.shape[-1]))
+        return subgroup_vals @ self._val_weight (primes) @ self._val_skew (primes)
 
     def interval_transform (self, subgroup_intervals, subgroup = None): 
         """Returns the transformed subgroup-interval matrix. """
         primes = (subgroup.to_ratios (evaluate = True) 
-            if subgroup is not None else prime_list (subgroup_intervals.shape[0]))
-        return self.__interval_skew (primes) @ self.__interval_weight (primes) @ subgroup_intervals
+            if subgroup is not None else _prime_list (subgroup_intervals.shape[0]))
+        return self._interval_skew (primes) @ self._interval_weight (primes) @ subgroup_intervals
 
 # canonicalization functions
 
-def __hnf (main):
+def _hnf (main):
     """Normalizes a matrix row-style to the Hermite normal form. """
     return np.flip (np.array (
         normalforms.hermite_normal_form (Matrix (np.flip (main).T)).T, dtype = int))
 
-def __sat (main):
+def _sat (main):
     """
     Saturates a matrix row-style, Pernet-Stein method.
-    Requires full-rank, so best to use with __hnf. 
+    Requires full-rank, so best to use with _hnf. 
     """
 
-    def __hnf_col (main): 
-        # equivalent to __hnf (main.T).T
+    def _hnf_col (main): 
+        # equivalent to _hnf (main.T).T
         return np.flip (np.array (
             normalforms.hermite_normal_form (Matrix (np.flip (main))), dtype = int))
 
     r = Matrix (main).rank ()
-    return np.rint (linalg.inv (__hnf_col (main)) @ main).astype (int)
+    return np.rint (linalg.inv (_hnf_col (main)) @ main).astype (int)
 
 def canonicalize (main, saturate = True, axis = AXIS.ROW, *, normalize = None):
     """
@@ -544,14 +544,14 @@ def canonicalize (main, saturate = True, axis = AXIS.ROW, *, normalize = None):
 
     if axis == AXIS.ROW:
         if saturate: 
-            return __hnf (__sat (__hnf (main)))
+            return _hnf (_sat (_hnf (main)))
         else: 
-            return __hnf (main)
+            return _hnf (main)
     elif axis == AXIS.COL:
         if saturate: 
-            return np.flip (__hnf (__sat (__hnf (np.flip (main).T)))).T
+            return np.flip (_hnf (_sat (_hnf (np.flip (main).T)))).T
         else: 
-            return np.flip (__hnf (np.flip (main).T)).T
+            return np.flip (_hnf (np.flip (main).T)).T
 
 canonicalise = canonicalize
 
@@ -569,7 +569,7 @@ def monzo2ratio (monzo, *, subgroup = None):
     return __monzo2ratio (monzo)
 
 def __monzo2ratio (monzo):
-    primes = prime_list (len (monzo))
+    primes = _prime_list (len (monzo))
     num, den = 1, 1
     for i, mi in enumerate (monzo):
         if mi > 0:
@@ -609,14 +609,14 @@ def __ratio2monzo (ratio, *, primes = PRIME_LIST):
         if num == 1 and den == 1:
             break
     else: #retry using the generator
-        monzo = __ratio2monzo (ratio, primes = primes_gen ())
+        monzo = __ratio2monzo (ratio, primes = _primes_gen ())
     return np.array (monzo)
 
-def __reduce_fraction (matrix):
+def _reduce_fraction (matrix):
     """Reduces a fractional SymPy matrix object to integer. """
     return matrix/functools.reduce (gcd, tuple (matrix))
 
-def __matrix2array (matrix): 
+def _matrix2array (matrix): 
     """Converts a SymPy matrix object to integer NumPy array. """
     return np.array (matrix, dtype = int).squeeze ()
 
@@ -627,7 +627,7 @@ def nullspace (covectors):
     """
     # SymPy's Matrix.nullspace returns a list of fractional matrix objects
     # the bulk of this deals with the conversion to the integer form in 2d array
-    nullspace = [__matrix2array (__reduce_fraction (entry)) 
+    nullspace = [_matrix2array (_reduce_fraction (entry)) 
         for entry in Matrix (covectors).nullspace ()]
     return (np.column_stack (nullspace) 
         if nullspace else np.array ([], dtype = int))
@@ -641,7 +641,7 @@ def antinullspace (vectors):
     """
     # SymPy's Matrix.nullspace returns a list of fractional matrix objects
     # the bulk of this deals with the conversion to the integer form in 2d array
-    antinullspace = [__matrix2array (__reduce_fraction (entry)) 
+    antinullspace = [_matrix2array (_reduce_fraction (entry)) 
         for entry in Matrix (np.flip (vectors.T)).nullspace ()]
     return (np.flip (np.vstack (antinullspace)) 
         if antinullspace else np.array ([], dtype = int))
@@ -660,10 +660,10 @@ def breeds2mp (subgroup_breeds, subgroup):
 
 # annotation functions
 
-def bra (vector):
+def _bra (vector):
     return "<" + " ".join (map (str, vector)) + "]"
 
-def ket (vector):
+def _ket (vector):
     return "[" + " ".join (map (str, vector)) + ">"
 
 def show_monzo_list (monzos, *, subgroup = None):
@@ -677,7 +677,7 @@ def show_monzo_list (monzos, *, subgroup = None):
             FutureWarning)
 
     for monzo in monzos.T:
-        monzo_str = ket (np.trim_zeros (monzo, trim = "b"))
+        monzo_str = _ket (np.trim_zeros (monzo, trim = "b"))
         ratio = monzo2ratio (monzo)
         if ratio._digits () <= LIMIT.MAX_DIGITS: 
             note = f"({ratio})"

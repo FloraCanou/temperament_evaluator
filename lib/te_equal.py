@@ -16,7 +16,7 @@ WARTS_DICT = {
 
 def et_construct (et_list, subgroup):
     """Constructs a temperament from a list of equal temperaments in wart notation."""
-    subgroup_breeds = np.array ([warts2breed (n, subgroup) for n in te.as_list (et_list)])
+    subgroup_breeds = np.array ([warts2breed (n, subgroup) for n in te._as_list (et_list)])
     return te_tm.Temperament.from_mapping (subgroup_breeds, subgroup)
 
 def et_sequence (temp, ntype = "breed", norm = te.Norm (), inharmonic = False, 
@@ -41,7 +41,7 @@ def et_sequence (temp, ntype = "breed", norm = te.Norm (), inharmonic = False,
     if on_badness and not do_inharmonic and temp.domain.index () == np.inf:
         raise ValueError ("this measure is only defined for temperaments of nondegenerate domains. ")
 
-    def __gpv_roll (subgroup_breed, tuning_map):
+    def _gpv_roll (subgroup_breed, tuning_map):
         """Simplified GPV roller."""
         for i in range (1, len (tuning_map) + 1):
             subgroup_breed_c = subgroup_breed.copy ()
@@ -55,7 +55,7 @@ def et_sequence (temp, ntype = "breed", norm = te.Norm (), inharmonic = False,
     just_tuning_map = temp.domain.just_tuning_map ()
     comma_basis = temp.comma_basis
     gpv = np.zeros (len (just_tuning_map), dtype = int) #initialize with the all-zeros subgroup breed
-    while (gpv := __gpv_roll (gpv, just_tuning_map))[0] == 0: #skip zero-equave subgroup breeds
+    while (gpv := _gpv_roll (gpv, just_tuning_map))[0] == 0: #skip zero-equave subgroup breeds
         pass
     with tqdm (total = search_range) as progress_bar:
         search_flag = 1
@@ -70,7 +70,7 @@ def et_sequence (temp, ntype = "breed", norm = te.Norm (), inharmonic = False,
                     current = temp._Temperament__error (gpv[np.newaxis], temp.domain, 
                         ntype, norm, do_inharmonic, te.SCALAR.CENT) if not on_alt_mode else threshold
                 if current <= threshold:
-                    progress_bar.write (f"{te.bra (gpv)} ({breed2warts (gpv, temp.domain)})")
+                    progress_bar.write (f"{te._bra (gpv)} ({breed2warts (gpv, temp.domain)})")
                     if prog:
                         threshold = current
             
@@ -80,7 +80,7 @@ def et_sequence (temp, ntype = "breed", norm = te.Norm (), inharmonic = False,
                 search_flag += 1
             
             # roll to the next gpv
-            gpv = __gpv_roll (gpv, just_tuning_map)
+            gpv = _gpv_roll (gpv, just_tuning_map)
     print ("Search complete. ")
 
 def is_gpv (subgroup_breed, subgroup = None):
@@ -143,7 +143,7 @@ def __gpv_roll_recursive (subgroup_breed, tuning_map, n = 1):
         else:
             raise NotImplementedError ("this nontrivial tuning map cannot be processed. ")
 
-def __nt (n, eq, tuning_map):
+def _nt (n, eq, tuning_map):
     """Finds the tuning map in terms of n-ed-p steps."""
     return n*tuning_map/np.log2 (np.float64 (eq))
 
@@ -171,7 +171,7 @@ def breed2warts (subgroup_breed, subgroup = None):
     elif all (entry in WARTS_DICT for entry in subgroup.to_ratios ()): #nonpatent val in a wartable subgroup
         # find the just tuning map in n-ed-p steps
         # and the corresponding patent val
-        nj = __nt (subgroup_breed[0], eq, just_tuning_map)
+        nj = _nt (subgroup_breed[0], eq, just_tuning_map)
         pv = np.rint (nj)
 
         # find the number of wart letters for each prime, which equals 
@@ -199,7 +199,7 @@ def warts2breed (warts, subgroup):
     if isinstance (warts, str):
         return __warts2breed (warts, subgroup)
     elif isinstance (warts, (int, float)):
-        return np.rint (__nt (warts, 2, subgroup.just_tuning_map ())).astype (int)
+        return np.rint (_nt (warts, 2, subgroup.just_tuning_map ())).astype (int)
     else:
         raise TypeError ("Enter a string or number. ")
 
@@ -225,7 +225,7 @@ def __warts2breed (warts, subgroup):
 
     # find the just tuning map in n-ed-p steps
     # and the corresponding patent val
-    nj = __nt (int (match.group (2)), wart_eq, subgroup.just_tuning_map ())
+    nj = _nt (int (match.group (2)), wart_eq, subgroup.just_tuning_map ())
     pv = np.rint (nj)
     
     # find the subgroup breed to add to the patent val

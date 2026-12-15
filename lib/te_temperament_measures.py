@@ -70,7 +70,7 @@ class Temperament:
         return cls (target, commas)
 
     @staticmethod
-    def __check_sym (order):
+    def _check_sym (order):
         """Checks the applicability and availability of the symbolic solver."""
         if order == 2:
             try:
@@ -84,7 +84,7 @@ class Temperament:
             warnings.warn ("Condition for symbolic solution not met. Using main optimizer. ")
             return False
 
-    def __show_header (self, norm = None, mode_text = None, enforce_text = None, ntype = None):
+    def _show_header (self, norm = None, mode_text = None, enforce_text = None, ntype = None):
         print (f"\nDomain: {self.domain}", f"Kernel: {self.kernel}", 
             f"Mapping: \n{self.mapping}", sep = "\n")
 
@@ -150,7 +150,7 @@ class Temperament:
             then equave-reduces all generators. 
         """
 
-        def __fx (breeds, tuning_map):
+        def _fx (breeds, tuning_map):
             """
             Returns the fast approximate generator map in octaves.
             The mapping must be in HNF. 
@@ -158,14 +158,14 @@ class Temperament:
             cols = [next (j for j, bj in enumerate (breeds[i]) if bj != 0) for i in range (breeds.shape[0])]
             return tuning_map[cols] @ linalg.inv (breeds[:, cols])
 
-        def __flip (breeds, tuning_map): 
-            gen = __fx (breeds, just_tuning_map)
+        def _flip (breeds, tuning_map): 
+            gen = _fx (breeds, just_tuning_map)
             for i, gi in enumerate (gen):
                 if gi < 0:
                     breeds[i] *= -1
             return breeds
 
-        def __shift (breeds, tuning_map): 
+        def _shift (breeds, tuning_map): 
             # to determine when to flip
             # we define a generalized ploidacot that works for any rank & subgroup
             # * ploid: number of periods per formal equave
@@ -177,7 +177,7 @@ class Temperament:
             # to perform period shift on the mapping
             # we add to the first row the current row 
             # times the number of whole periods the generator has
-            gen = __fx (breeds, tuning_map)
+            gen = _fx (breeds, tuning_map)
             ploid = breeds[0][0]
             for i, _ in enumerate (gen[1:], start = 1): 
                 cot = next (bj for bj in breeds[i] if bj != 0)
@@ -190,11 +190,11 @@ class Temperament:
                         breeds[0] += breeds[i]*(gen[i]//gen[0]).astype (int)
             return breeds
 
-        def __reduce (breeds, tuning_map): 
+        def _reduce (breeds, tuning_map): 
             # to perform equave reduction on the mapping
             # we add to the first row the current row
             # times the number of periods of the number of whole equaves the generator has
-            gen = __fx (breeds, tuning_map)
+            gen = _fx (breeds, tuning_map)
             for i, _ in enumerate (gen[1:], start = 1):
                 breeds[0] += breeds[i]*breeds[0][0]*(gen[i]//tuning_map[0]).astype (int)
             return breeds
@@ -205,17 +205,17 @@ class Temperament:
             case "none":
                 pass
             case "flip":
-                mapping = __flip (mapping, just_tuning_map)
+                mapping = _flip (mapping, just_tuning_map)
             case "shift":
-                mapping = __shift (mapping, just_tuning_map)
+                mapping = _shift (mapping, just_tuning_map)
             case "reduce":
-                mapping = __reduce (mapping, just_tuning_map)
+                mapping = _reduce (mapping, just_tuning_map)
             case "flip-reduce":
-                mapping = __flip (mapping, just_tuning_map)
-                mapping = __reduce (mapping, just_tuning_map)
+                mapping = _flip (mapping, just_tuning_map)
+                mapping = _reduce (mapping, just_tuning_map)
             case "shift-reduce":
-                mapping = __shift (mapping, just_tuning_map)
-                mapping = __reduce (mapping, just_tuning_map)
+                mapping = _shift (mapping, just_tuning_map)
+                mapping = _reduce (mapping, just_tuning_map)
             case _:
                 warnings.warn ("form not supported, using default (\"none\"). ")
                 return self.form ("none")
@@ -226,7 +226,7 @@ class Temperament:
         """Gives the tuning. Calls either wrapper_main or wrapper_sym. """
 
         # check optimizer applicability and availability
-        if optimizer.lower () == "sym" and not self.__check_sym (norm.order):
+        if optimizer.lower () == "sym" and not self._check_sym (norm.order):
             return self.tune (optimizer = "main", norm = norm, inharmonic = inharmonic, 
                 constraint = constraint, destretch = destretch, ftype = ftype)
 
@@ -244,7 +244,7 @@ class Temperament:
             mode_text = "inharmonic tuning" if inharmonic else "subgroup tuning"
 
         # show the header
-        self.__show_header (norm = norm, mode_text = mode_text, enforce_text = enforce_text)
+        self._show_header (norm = norm, mode_text = mode_text, enforce_text = enforce_text)
 
         # get the specified form
         if ftype:
@@ -475,7 +475,7 @@ class Temperament:
                 case _:
                     return f"oct/{scale}"
 
-        self.__show_header (norm = norm, ntype = ntype)
+        self._show_header (norm = norm, ntype = ntype)
         subgroup_breeds, subgroup = self.mapping, self.domain
         complexity = self.__complexity (subgroup_breeds, subgroup, ntype, norm, do_inharmonic)
         error = self.__error (subgroup_breeds, subgroup, ntype, norm, do_inharmonic, error_scale)
