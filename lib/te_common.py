@@ -1,15 +1,15 @@
 # © 2020-2026 Flora Canou
 # This work is licensed under the GNU General Public License version 3.
-# Version 1.22.0
+# Version 2.0.0
 
-import re, itertools, functools, warnings
+import fractions, functools, itertools, math, warnings
 import numpy as np
 from scipy import linalg
 from sympy.matrices import Matrix, normalforms
 from sympy import gcd
 np.set_printoptions (suppress = True, linewidth = 256, precision = 3)
 
-def primes_gen ():
+def _primes_gen ():
     """
     Prime number generator. Infinite sieve of Erathosthenes from
     https://eli.thegreenplace.net/2023/my-favorite-prime-number-generator/. 
@@ -29,23 +29,27 @@ def primes_gen ():
 # stock prime list, up to the 24th (89)
 # create on start
 PRIME_LIST_LEN = 24
-PRIME_LIST = list (itertools.islice (primes_gen (), PRIME_LIST_LEN))
+PRIME_LIST = list (itertools.islice (_primes_gen (), PRIME_LIST_LEN))
 
-def prime_list (length): 
+def _prime_list (length): 
     """Returns the list of prime numbers of a specified length. """
     if length <= len (PRIME_LIST): 
         return PRIME_LIST[:length]
     else: 
-        return list (itertools.islice (primes_gen (), length))
+        return list (itertools.islice (_primes_gen (), length))
 
 class AXIS:
-    ROW, COL, VEC = 0, 1, 2
+    ROW = 0
+    COL = 1
 
 class SCALAR:
     OCTAVE = 1
     CENT = 1200
 
-def as_list (main): 
+class LIMIT: 
+    MAX_DIGITS = 24
+
+def _as_list (main): 
     """Converts the input to a list. Existing lists are not copied. """
     if isinstance (main, list):
         return main
@@ -55,56 +59,41 @@ def as_list (main):
         except TypeError:
             return [main]
 
-def vec_pad (vector, length):
-    """Pads a vector with zeros to a specified length."""
-    return np.pad (vector, (0, length - len (vector)))
-
-def column_stack_pad (vector_list, length = None):
+def _pad_vector_list (vector_list, length = None): 
     """
-    Column-stack with zero-padding.
+    Pads a list of vectors with zeros to a specified length. 
     Used for forming matrices from a list of varied-length vectors. 
     """
     if length is None: #find the max length
         length = max (vector_list, default = [], key = len).__len__ ()
     
-    return np.column_stack ([vec_pad (vector, length) for vector in vector_list])
+    return [np.pad (vector, (0, length - len (vector))) for vector in vector_list]
 
-class Ratio:
-    """Ratio in fraction."""
+class Ratio (fractions.Fraction):
+    """Ratio in fraction. Inherits native Python Fraction class. """
 
-    def __init__ (self, num, den):
-        # check type and float-to-integer value preservation property
-        if (not isinstance (num, (int, np.integer)) and num != round (num)
-                or not isinstance (den, (int, np.integer)) and den != round (den)): 
-            raise ValueError ("inconvertible non-integer input. ")
-
-        # check for regularity
-        if num == 0 or den == 0: 
+    def __init__ (self, numerator = 0, denominator = None):
+        if self._numerator == 0: #check for regularity
             raise ValueError ("irregular number not supported yet. ")
-        
-        # convert to numpy integer type
-        nd = np.array ((num, den), dtype = int)
-        
-        self.pos, self.num, self.den = self.__reduce (nd[0], nd[1])
+    
+    @property
+    def num (self): 
+        return self._numerator
 
-    @staticmethod
-    def __reduce (num, den):
-        """Determines the sign and eliminates the common factors."""
-        pos = (num > 0) == (den > 0)
-        gcd = np.gcd (num, den)
-        num = np.abs (num//gcd)
-        den = np.abs (den//gcd)
-        return pos, num, den
-
+    @property
+    def den (self): 
+        return self._denominator
+    
     @classmethod
     def from_string (cls, s):
-        """Creates a ratio from a string."""
-        match = re.match (r"^(-?)(\d*)\/?(\d*)$", s)
-        num = int (match.group (2) or "1")
-        den = int (match.group (3) or "1")
-        if match.group (1): num = -num
-        return cls (num, den)
-    
+        """
+        Creates a ratio from a string.
+        Deprecated since v2.0.0 as string can be entered directly now. 
+        """
+        warnings.warn ("Ratio.from_string is deprecated. " \
+            "Enter the string directly instead. ", FutureWarning)
+        return cls (s)
+
     @classmethod
     def from_tuple (cls, t):
         """Creates a ratio from a list/tuple."""
@@ -119,14 +108,18 @@ class Ratio:
                 raise IndexError ("too many values provided.")
 
     def value (self):
-        """Returns the value of the ratio as a float."""
-        v = self.num/self.den
-        return v if self.pos else -v
+        """
+        Returns the value of the ratio as a float. 
+        Deprecated since v2.0.0 as conversion is now trivial. 
+        """
+        warnings.warn ("Ratio.value is deprecated. " \
+            "Use np.float64 (r) for Ratio r instead. ", FutureWarning)
+        return np.float64 (self)
 
     def oct_count (self): 
         """Returns the number of full octaves the ratio has."""
         # NOTE: "oct" is a reserved word
-        return np.floor (np.log2 (self.value ())).astype (int)
+        return np.floor (np.log2 (np.float64 (self))).astype (int)
 
     def eq_count (self, eq): 
         """
@@ -140,7 +133,7 @@ class Ratio:
             return self.__eq_count (eq)
             
     def __eq_count (self, eq):
-        return (np.log2 (self.value ())//np.log2 (eq.value ())).astype (int)
+        return (np.log2 (np.float64 (self))//np.log2 (np.float64 (eq))).astype (int)
 
     def oct_reduce (self): 
         """Returns the octave-reduced ratio."""
@@ -182,49 +175,40 @@ class Ratio:
     def __eq_complement (self, eq):    
         return Ratio (self.den*eq.num, self.num*eq.den)
 
-    def __str__ (self):
-        s = f"{self.num}" if self.den == 1 else f"{self.num}/{self.den}"
-        return s if self.pos else "-" + s
-
-    def __eq__ (self, other):
-        return self.value () == (other.value () if isinstance (other, Ratio) else other)
+    def _digits (ratio): 
+        """Returns the approximate number of decimal digits for the ratio. """
+        return int (math.log10 (abs (ratio.num))) + int (math.log10 (abs (ratio.den)))
 
 def as_ratio (n):
-    """
-    Returns a Ratio object, fractional notation supported.
-    Existing Ratio objects are not copied. 
-    """
-    if isinstance (n, Ratio):
-        return n
-    elif isinstance (n, str):
-        return Ratio.from_string (n)
-    elif isinstance (n, (list, tuple)):
-        return Ratio.from_tuple (n)
-    elif np.asarray (n).size == 1: 
-        return Ratio (n, 1)
-    else:
-        raise TypeError ("unsupported type.")
+    """Returns a Ratio object. Existing Ratio objects are not copied. """
+    return n if isinstance (n, Ratio) else Ratio (n)
 
 class Subgroup:
     """Subgroup profile of ji."""
 
-    def __init__ (self, monzos, *, normalize = True, saturate = False):
-        
+    def __init__ (self, monzos, *, normalize = True, saturate = False): 
+
         # construct the basis matrix
         monzos = np.asarray (monzos)
-        self.basis_matrix = canonicalize (
+        self._basis_matrix = canonicalize (
             monzos, saturate, axis = AXIS.COL) if normalize else monzos
 
         # normalize to positive pitches
-        for i, si in enumerate (self.basis_matrix.T):
-            ratio = monzo2ratio (si)
-            if ratio.num < ratio.den: 
-                self.basis_matrix[:, i] *= -1
+        for i, si in enumerate (self._basis_matrix.T): 
+            if monzo2ratio (si) < 1: 
+                self._basis_matrix[:, i] *= -1
+
+    @property
+    def basis_matrix (self): 
+        return self._basis_matrix
 
     @classmethod
     def from_ratios (cls, ratios, *, normalize = True, saturate = False):
         """Constructs a subgroup from a list of ratios. """
-        monzos = column_stack_pad ([ratio2monzo (as_ratio (entry)) for entry in ratios])
+        padded_monzo_list = _pad_vector_list (
+            [ratio2monzo (as_ratio (entry)) for entry in ratios])
+        monzos = (np.column_stack (padded_monzo_list) 
+            if padded_monzo_list else np.empty ((1, 0), dtype = int))
         return cls (monzos, normalize = normalize, saturate = saturate)
 
     def to_ratios (self, evaluate = False):
@@ -233,44 +217,27 @@ class Subgroup:
         for entry in self.basis_matrix.T: 
             ratio = monzo2ratio (entry)
             if evaluate: 
-                ratio = ratio.value ()
+                ratio = np.float64 (ratio)
             ratio_list.append (ratio)
         return ratio_list
 
-    def basis_matrix_to (self, other):
+    def cokernel_basis (self): 
         """
-        Returns the basis matrix with respect to another subgroup.
-        Also useful for padding zeros.
+        Returns a basis matrix for the cokernel. Note that trailing zeros 
+        in the basis matrix has an effect here. Alias: Subgroup.cokernel. 
         """
+        # there's no inverse for this since it won't preserve the torsion
+        # and not even the dimension if the subgroup is full-rank
+        return canonicalize (antinullspace (self.basis_matrix), axis = AXIS.ROW)
 
-        # pad zeros
-        max_length = max (self.basis_matrix.shape[0], other.basis_matrix.shape[0])
-        self_basis_matrix = column_stack_pad (self.basis_matrix.T, length = max_length)
-        other_basis_matrix = column_stack_pad (other.basis_matrix.T, length = max_length)
+    cokernel = cokernel_basis
 
-        # find the subgroup basis matrix
-        result = linalg.pinv (other_basis_matrix) @ self_basis_matrix
-
-        # test for disjoint or degenerate subgroup
-        # NOTE: linalg.pinv can introduce small numerical errors
-        if not np.allclose (other_basis_matrix @ result, self_basis_matrix, rtol = 0, atol = 1e-6): 
-            raise ValueError ("disjoint or degenerate subgroup. ")
-        
-        # convert to integer type if possible
-        result_rd = np.rint (result)
-        if np.allclose (result, result_rd, rtol = 0, atol = 1e-6):
-            result = result_rd.astype (int)
-        else:
-            warnings.warn ("non-integer subgroup basis. Possibly improper subgroup. ")
-
-        return result
-    
     def just_tuning_map (self, scalar = SCALAR.OCTAVE): #in octaves by default
-        """Returns the just tuning map. """
-        primes = prime_list (self.basis_matrix.shape[0])
+        """Returns the just tuning map for the basis. """
+        primes = _prime_list (self.basis_matrix.shape[0])
         return scalar*(np.log2 (primes) @ self.basis_matrix)
 
-    def is_prime_power (self):
+    def is_power (self):
         """
         Returns whether the subgroup is represented by a basis 
         of only primes and/or their powers. Such a basis allows no distinction 
@@ -279,13 +246,19 @@ class Subgroup:
         return (all (np.count_nonzero (row) <= 1 for row in self.basis_matrix)
             and all (np.count_nonzero (row) <= 1 for row in self.basis_matrix.T))
 
+    def is_prime_power (self): 
+        """Alias of Subgroup.is_power. Deprecated since v2.0.0. """
+        warnings.warn ("`Subgroup.is_prime_power` is deprecated. " \
+            "Use `Subgroup.is_power` instead. ", FutureWarning)
+        return self.is_power ()
+
     def is_prime (self):
         """
         Returns whether the subgroup is represented by a basis 
         of only primes. Such a basis allows no distinction 
         between inharmonic and subgroup tunings for all norms. 
         """
-        return (self.is_prime_power ()
+        return (self.is_power ()
             and all (self.basis_matrix[self.basis_matrix != 0] == 1))
 
     def minimal_prime_subgroup (self):
@@ -295,37 +268,120 @@ class Subgroup:
         monzos[selector, np.arange (len (selector))] = 1
         return Subgroup (monzos)
 
+    def reconstruct (self, subgroup_monzos): 
+        """
+        Reconstructs a subgroup monzo matrix in terms of JI. 
+        Vector/matrix in vector/matrix out, but the length is cast 
+        to fit the subgroup's length. Inverse of Subgroup.represent. 
+        """
+        subgroup_monzos = np.asarray (subgroup_monzos)
+
+        # trim/pad zeros
+        length1, length2 = subgroup_monzos.shape[0], self.basis_matrix.shape[1]
+        if length1 > length2: 
+            split = np.split (subgroup_monzos, [length2])
+            if np.all (split[1]) == 0: 
+                subgroup_monzos = split[0]
+            else: 
+                raise ValueError ("improper subgroup monzo matrix. ")
+        elif length1 < length2: 
+            subgroup_monzos = (np.pad (subgroup_monzos, ((0, length2 - length1), (0, 0)))
+                if subgroup_monzos.ndim == 2 else np.pad (subgroup_monzos, (0, length2 - length1)))
+        
+        return self.basis_matrix @ subgroup_monzos
+
+    def represent (self, monzos): 
+        """
+        Represents a monzo matrix in terms of the subgroup. 
+        Vector/matrix in vector/matrix out, but the length is cast 
+        to fit the subgroup's length. Inverse of Subgroup.reconstruct. 
+        """
+        monzos = np.asarray (monzos)
+
+        # trim/pad zeros
+        length1, length2 = monzos.shape[0], self.basis_matrix.shape[0]
+        if length1 > length2: 
+            split = np.split (monzos, [length2])
+            if np.all (split[1]) == 0: 
+                monzos = split[0]
+            else: 
+                raise ValueError ("improper monzo matrix. ")
+        elif length1 < length2: 
+            monzos = (np.pad (monzos, ((0, length2 - length1), (0, 0)))
+                if monzos.ndim == 2 else np.pad (monzos, (0, length2 - length1)))
+
+        # find the subgroup monzos
+        subgroup_monzos = linalg.pinv (self.basis_matrix) @ monzos
+
+        # test for improper monzo matrix
+        # NOTE: linalg.pinv can introduce small numerical errors
+        if not np.allclose (self.basis_matrix @ subgroup_monzos, monzos, rtol = 0, atol = 1e-6): 
+            raise ValueError ("improper monzo matrix. ")
+        
+        # convert to integer type if possible
+        subgroup_monzos_rd = np.rint (subgroup_monzos)
+        if np.allclose (subgroup_monzos, subgroup_monzos_rd, rtol = 0, atol = 1e-6):
+            subgroup_monzos = subgroup_monzos_rd.astype (int)
+        else:
+            warnings.warn ("non-integer result. Possibly improper monzo matrix. ")
+
+        return subgroup_monzos
+
+    def restrict (self, breeds): 
+        """
+        Restricts a breed matrix to the subgroup. 
+        Vector/matrix in vector/matrix out, but the length is cast 
+        to fit the subgroup's length. 
+        """
+        breeds = np.asarray (breeds)
+
+        # trim/pad zeros
+        length1, length2 = breeds.shape[-1], self.basis_matrix.shape[0]
+        if length1 > length2: 
+            breeds = breeds.T[:length2].T
+        elif length1 < length2: 
+            breeds = (np.pad (breeds, ((0, 0), (0, length2 - length1)))
+                if breeds.ndim == 2 else np.pad (breeds, (0, length2 - length1)))
+
+        return breeds @ self.basis_matrix
+
+    def basis_matrix_to (self, other = None):
+        """
+        Returns the basis matrix with respect to another subgroup.
+        Displaced by relative_basis_matrix since v2.0.0. 
+        """
+        warnings.warn ("`Subgroup.basis_matrix_to` is deprecated. " \
+            "Use `relative_group` instead. ", FutureWarning)
+        return relative_basis_matrix (self, other)
+    
     def index (self, other = None):
         """
         Returns what fraction the subgroup is to another subgroup. 
-        Defaults to the minimal prime subgroup if not specified. 
-        1: it's a formally prime subgroup; inf: it's a degenerate subgroup. 
-        Used to validate temperament complexity and badness. 
+        Displaced by relative_index since v2.0.0. 
         """
-        if other is None: 
-            other = self.minimal_prime_subgroup ()
-        
-        try:
-            return linalg.det (self.basis_matrix_to (other))
-        except ValueError:
-            return np.inf
+        warnings.warn ("`Subgroup.index` is deprecated. " \
+            "Use `relative_index` instead. ", FutureWarning)
+        return relative_index (self, other)
 
-    def __str__ (self):
+    def __str__ (self): 
         """
         Returns its dot notation, 
         and prime limit in L notation if there're trailing zeros. 
         """
 
-        # dot notation
         ratio_list = self.to_ratios ()
+        if any (ratio._digits () > LIMIT.MAX_DIGITS for ratio in ratio_list): 
+            return f"(has basis element > {LIMIT.MAX_DIGITS} digits)"
+        
+        # dot notation
         if len (ratio_list) > 1: 
-            dot_notation = ".".join (str (entry) for entry in ratio_list)
+            dot_notation = ".".join (map (str, ratio_list))
         else: 
             dot_notation = (str (ratio_list[0]) if ratio_list else "1") + "."
         
         # handle trailing zeros
         if np.all (self.basis_matrix[-1] == 0): 
-            limit = prime_list (self.basis_matrix.shape[0])[-1]
+            limit = _prime_list (self.basis_matrix.shape[0])[-1]
             note = f"L{limit}"
             res = dot_notation + " " + note
         else: 
@@ -341,12 +397,38 @@ class Subgroup:
         return (isinstance (other, Subgroup) 
             and np.array_equal (self.basis_matrix, other.basis_matrix))
 
+def relative_basis_matrix (subgroup1, subgroup2 = None):
+    """
+    Returns the basis matrix of the first subgroup with respect to 
+    the other subgroup. Defaults to the minimal prime subgroup if not specified. 
+    Otherwise equivalent to subgroup2.represent (subgroup1.basis_matrix). 
+    """
+    if subgroup2 is None: 
+        subgroup2 = subgroup1.minimal_prime_subgroup ()
+    
+    return subgroup2.represent (subgroup1.basis_matrix)
+
+def relative_index (subgroup1, subgroup2 = None):
+    """
+    Returns what fraction the first subgroup is to the other subgroup. 
+    Defaults to the minimal prime subgroup if not specified. 
+    1: it's a formally prime subgroup; inf: it's a degenerate subgroup. 
+    Used to validate temperament complexity and badness. 
+    """
+    if subgroup2 is None: 
+        subgroup2 = subgroup1.minimal_prime_subgroup ()
+    
+    try:
+        return linalg.det (subgroup2.represent (subgroup1.basis_matrix))
+    except ValueError:
+        return np.inf
+
 class Norm: 
     """Tenney-Wilson parametric norm profile for the tuning space."""
 
     def __init__ (self, wtype = None, wmode = 1, wstrength = 1, skew = 0, order = 2):
         if wtype: 
-            wmode, wstrength = self.__presets (wtype)
+            wmode, wstrength = self._presets (wtype)
         
         self.wmode = wmode
         self.wstrength = wstrength
@@ -354,7 +436,7 @@ class Norm:
         self.order = order
 
     @staticmethod
-    def __presets (wtype):
+    def _presets (wtype):
         match wtype.lower (): 
             case "tenney":
                 wmode, wstrength = 1, 1
@@ -367,7 +449,7 @@ class Norm:
                 wmode, wstrength = 1, 1
         return wmode, wstrength
 
-    def __weight_vec (self, primes):
+    def _weight_vec (self, primes):
         """Returns the interval weight vector for a list of formal primes. """
 
         if not isinstance (self.wmode, (int, np.integer)):
@@ -385,15 +467,15 @@ class Norm:
 
         return (modal_weighter (np.asarray (primes), wmode)/2)**wstrength
 
-    def __interval_weight (self, primes):
+    def _interval_weight (self, primes):
         """Returns the interval weight matrix for a list of formal primes. """
-        return np.diag (self.__weight_vec (primes))
+        return np.diag (self._weight_vec (primes))
 
-    def __val_weight (self, primes):
+    def _val_weight (self, primes):
         """Returns the val weight matrix for a list of formal primes. """
-        return np.diag (1/self.__weight_vec (primes))
+        return np.diag (1/self._weight_vec (primes))
 
-    def __interval_skew (self, primes):
+    def _interval_skew (self, primes):
         """Returns the interval skew matrix for a list of formal primes. """
         if self.skew == 0:
             return np.eye (len (primes))
@@ -402,13 +484,13 @@ class Norm:
         else:
             raise NotImplementedError ("Skew only works with Euclidean norm as of now.")
 
-    def __val_skew (self, primes):
+    def _val_skew (self, primes):
         """Returns the val skew matrix for a list of formal primes. """
         if self.skew == 0:
             return np.eye (len (primes))
         elif self.order == 2:
-            # return linalg.pinv (self.interval_skew (primes))
-            # same but for skew = np.inf and for better performance
+            # equivalent to linalg.pinv (self.interval_skew (primes))
+            # but for skew = np.inf and for better performance
             r = 1/(len (primes)*self.skew + 1/self.skew)
             kr = 1/(len (primes) + 1/self.skew**2)
             return np.append (
@@ -420,35 +502,35 @@ class Norm:
     def val_transform (self, subgroup_vals, subgroup = None): 
         """Returns the transformed subgroup-val matrix. """
         primes = (subgroup.to_ratios (evaluate = True) 
-            if subgroup is not None else prime_list (subgroup_vals.shape[-1]))
-        return subgroup_vals @ self.__val_weight (primes) @ self.__val_skew (primes)
+            if subgroup is not None else _prime_list (subgroup_vals.shape[-1]))
+        return subgroup_vals @ self._val_weight (primes) @ self._val_skew (primes)
 
     def interval_transform (self, subgroup_intervals, subgroup = None): 
         """Returns the transformed subgroup-interval matrix. """
         primes = (subgroup.to_ratios (evaluate = True) 
-            if subgroup is not None else prime_list (subgroup_intervals.shape[0]))
-        return self.__interval_skew (primes) @ self.__interval_weight (primes) @ subgroup_intervals
+            if subgroup is not None else _prime_list (subgroup_intervals.shape[0]))
+        return self._interval_skew (primes) @ self._interval_weight (primes) @ subgroup_intervals
 
 # canonicalization functions
 
-def __hnf (main):
+def _hnf (main):
     """Normalizes a matrix row-style to the Hermite normal form. """
     return np.flip (np.array (
         normalforms.hermite_normal_form (Matrix (np.flip (main).T)).T, dtype = int))
 
-def __sat (main):
+def _sat (main):
     """
     Saturates a matrix row-style, Pernet-Stein method.
-    Requires full-rank, so best to use with __hnf. 
+    Requires full-rank, so best to use with _hnf. 
     """
 
-    def __hnf_col (main): 
-        # equivalent to __hnf (main.T).T
+    def _hnf_col (main): 
+        # equivalent to _hnf (main.T).T
         return np.flip (np.array (
             normalforms.hermite_normal_form (Matrix (np.flip (main))), dtype = int))
 
     r = Matrix (main).rank ()
-    return np.rint (linalg.inv (__hnf_col (main)) @ main).astype (int)
+    return np.rint (linalg.inv (_hnf_col (main)) @ main).astype (int)
 
 def canonicalize (main, saturate = True, axis = AXIS.ROW, *, normalize = None):
     """
@@ -458,74 +540,36 @@ def canonicalize (main, saturate = True, axis = AXIS.ROW, *, normalize = None):
 
     if normalize is not None: 
         warnings.warn ("The parameter \"normalize\" is deprecated and has no effects. ", \
-        FutureWarning)
+            FutureWarning)
 
     if axis == AXIS.ROW:
         if saturate: 
-            return __hnf (__sat (__hnf (main)))
+            return _hnf (_sat (_hnf (main)))
         else: 
-            return __hnf (main)
+            return _hnf (main)
     elif axis == AXIS.COL:
         if saturate: 
-            return np.flip (__hnf (__sat (__hnf (np.flip (main).T)))).T
+            return np.flip (_hnf (_sat (_hnf (np.flip (main).T)))).T
         else: 
-            return np.flip (__hnf (np.flip (main).T)).T
+            return np.flip (_hnf (np.flip (main).T)).T
 
 canonicalise = canonicalize
 
-# initialization functions
-
-def __get_length (main, axis):
-    """Gets the length along a certain axis."""
-    match axis:
-        case AXIS.ROW:
-            return main.shape[1]
-        case AXIS.COL:
-            return main.shape[0]
-        case AXIS.VEC:
-            return main.size
-
-def setup (main, subgroup, axis):
-    """
-    Returns the default subgroup for a main array if the subgroup is not provided. 
-    Otherwise, tries to match the dimensionalities for a main matrix and a subgroup
-    along a certain axis. 
-    """
-    main = np.asarray (main)
-    length_main = __get_length (main, axis)
-    if subgroup is None: 
-        subgroup = Subgroup (np.eye (length_main, dtype = int))
-    else: 
-        length_subgroup = len (subgroup)
-        if length_main != length_subgroup:
-            warnings.warn ("dimensionalities do not match. " \
-                "Casting to the smaller dimensionality. ")
-            dim = min (length_main, length_subgroup)
-            match axis:
-                case AXIS.ROW:
-                    main = main[:, :dim]
-                case AXIS.COL:
-                    main = main[:dim, :]
-                case AXIS.VEC:
-                    main = main[:dim]
-            subgroup.basis_matrix = subgroup.basis_matrix[:, :dim]
-    return main, subgroup
-
 # conversion functions
 
-def monzo2ratio (subgroup_monzo, subgroup = None):
-    """
-    Takes a monzo, returns the ratio object, 
-    subgroup monzo supported.
-    """
-    if subgroup is None: 
-        monzo = subgroup_monzo
-    else: 
-        monzo = subgroup.basis_matrix @ vec_pad (subgroup_monzo, length = len (subgroup))
+def monzo2ratio (monzo, *, subgroup = None):
+    """Takes a monzo, returns the ratio object. """
+
+    if subgroup is not None: 
+        warning.warn ("The `subgroup` parameter is deprecated. " \
+            "Apply subgroup.reconstruct to the monzo first. ", 
+            FutureWarning)
+        monzo = subgroup.reconstruct (monzo)
+    
     return __monzo2ratio (monzo)
 
 def __monzo2ratio (monzo):
-    primes = prime_list (len (monzo))
+    primes = _prime_list (len (monzo))
     num, den = 1, 1
     for i, mi in enumerate (monzo):
         if mi > 0:
@@ -534,39 +578,18 @@ def __monzo2ratio (monzo):
             den *= primes[i]**int (-mi)
     return Ratio (num, den)
 
-def ratio2monzo (ratio, subgroup = None):
-    """
-    Takes a ratio object, returns the monzo, 
-    subgroup monzo supported.
-    """
-    if ratio.value () < 0:
+def ratio2monzo (ratio, *, subgroup = None):
+    """Takes a ratio object, returns the monzo. """
+    if ratio < 0:
         raise ValueError ("invalid ratio. ")
 
-    monzo = __ratio2monzo (ratio)
-    if subgroup is None:
-        subgroup_monzo = monzo
-    else:
-        # pad zeros
-        max_length = max (len (monzo), subgroup.basis_matrix.shape[0])
-        monzo = vec_pad (monzo, length = max_length)
-        subgroup_basis_matrix = column_stack_pad (subgroup.basis_matrix.T, length = max_length)
-
-        # find the subgroup monzo
-        subgroup_monzo = linalg.pinv (subgroup_basis_matrix) @ monzo
-
-        # test for improper monzo for the subgroup
-        # NOTE: linalg.pinv can introduce small numerical errors
-        if not np.allclose (subgroup_basis_matrix @ subgroup_monzo, monzo, rtol = 0, atol = 1e-6): 
-            raise ValueError ("improper monzo for the subgroup. ")
-        
-        # convert to integer type if possible
-        subgroup_monzo_rd = np.rint (subgroup_monzo)
-        if np.allclose (subgroup_monzo, subgroup_monzo_rd, rtol = 0, atol = 1e-6):
-            subgroup_monzo = subgroup_monzo_rd.astype (int)
-        else:
-            warnings.warn ("non-integer subgroup monzo. Possibly improper subgroup. ")
-        
-    return subgroup_monzo
+    if subgroup is not None: 
+        warnings.warn ("The `subgroup` parameter is deprecated. " \
+            "Apply Subgroup.represent to the result. ", 
+            FutureWarning)
+        return subgroup.represent (__ratio2monzo (ratio))
+    
+    return __ratio2monzo (ratio)
 
 def __ratio2monzo (ratio, *, primes = PRIME_LIST):
     # optimized for stock primes
@@ -586,14 +609,14 @@ def __ratio2monzo (ratio, *, primes = PRIME_LIST):
         if num == 1 and den == 1:
             break
     else: #retry using the generator
-        monzo = __ratio2monzo (ratio, primes = primes_gen ())
+        monzo = __ratio2monzo (ratio, primes = _primes_gen ())
     return np.array (monzo)
 
-def __reduce_fraction (matrix):
+def _reduce_fraction (matrix):
     """Reduces a fractional SymPy matrix object to integer. """
     return matrix/functools.reduce (gcd, tuple (matrix))
 
-def __matrix2array (matrix): 
+def _matrix2array (matrix): 
     """Converts a SymPy matrix object to integer NumPy array. """
     return np.array (matrix, dtype = int).squeeze ()
 
@@ -604,7 +627,7 @@ def nullspace (covectors):
     """
     # SymPy's Matrix.nullspace returns a list of fractional matrix objects
     # the bulk of this deals with the conversion to the integer form in 2d array
-    nullspace = [__matrix2array (__reduce_fraction (entry)) 
+    nullspace = [_matrix2array (_reduce_fraction (entry)) 
         for entry in Matrix (covectors).nullspace ()]
     return (np.column_stack (nullspace) 
         if nullspace else np.array ([], dtype = int))
@@ -618,40 +641,47 @@ def antinullspace (vectors):
     """
     # SymPy's Matrix.nullspace returns a list of fractional matrix objects
     # the bulk of this deals with the conversion to the integer form in 2d array
-    antinullspace = [__matrix2array (__reduce_fraction (entry)) 
+    antinullspace = [_matrix2array (_reduce_fraction (entry)) 
         for entry in Matrix (np.flip (vectors.T)).nullspace ()]
     return (np.flip (np.vstack (antinullspace)) 
         if antinullspace else np.array ([], dtype = int))
 
-def breeds2mp (breeds, subgroup):
+def breeds2mp (subgroup_breeds, subgroup):
     """
-    Enter an array of breeds and a subgroup, 
+    Takes an array of subgroup breeds and its subgroup, 
     returns the corresponding array of breeds in the minimal prime subgroup, 
     and the minimal prime subgroup itself. 
     """
     subgroup_mp = subgroup.minimal_prime_subgroup ()
-    subgroup2mp = subgroup.basis_matrix_to (subgroup_mp)
-    breeds_mp = canonicalize ( #NOTE: antinullspace can introduce contorsion
-        antinullspace (subgroup2mp @ nullspace (breeds)))
-    return breeds_mp, subgroup_mp
+    subgroup2mp = subgroup_mp.represent (subgroup.basis_matrix)
+    subgroup_breeds_mp = canonicalize ( #NOTE: antinullspace can introduce contorsion
+        antinullspace (subgroup2mp @ nullspace (subgroup_breeds)))
+    return subgroup_breeds_mp, subgroup_mp
 
 # annotation functions
 
-def bra (covector):
-    return "<" + " ".join (map (str, np.trim_zeros (covector, trim = "b"))) + "]"
+def _bra (vector):
+    return "<" + " ".join (map (str, vector)) + "]"
 
-def ket (vector):
-    return "[" + " ".join (map (str, np.trim_zeros (vector, trim = "b"))) + ">"
+def _ket (vector):
+    return "[" + " ".join (map (str, vector)) + ">"
 
-def show_monzo_list (monzos, subgroup):
+def show_monzo_list (monzos, *, subgroup = None):
     """
     Takes an array of monzos and show them in a readable manner. 
-    Used to display comma bases and unit-eigeninterval bases. 
+    Used to display unit-eigeninterval bases. 
     """
-    for entry in monzos.T:
-        monzo_str = ket (entry)
-        if subgroup.just_tuning_map () @ np.abs (entry) < 53: #show the ratio for those < ~1e16
-            ratio = monzo2ratio (entry, subgroup)
-            print (monzo_str, "(" + ratio.__str__ () + ")")
-        else:
-            print (monzo_str)
+
+    if subgroup is not None: 
+        warnings.warn ("The parameter \"subgroup\" is deprecated and has no effects. ", 
+            FutureWarning)
+
+    for monzo in monzos.T:
+        monzo_str = _ket (np.trim_zeros (monzo, trim = "b"))
+        ratio = monzo2ratio (monzo)
+        if ratio._digits () <= LIMIT.MAX_DIGITS: 
+            note = f"({ratio})"
+            res = monzo_str + " " + note
+        else: 
+            res = monzo_str
+        print (res)

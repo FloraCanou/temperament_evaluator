@@ -15,7 +15,7 @@ class NormSym (te.Norm):
         super ().__init__ (wmode = norm.wmode, wstrength = norm.wstrength, 
             skew = norm.skew, order = norm.order)
 
-    def __weight_vec_sym (self, primes):
+    def _weight_vec_sym (self, primes):
         """Returns the interval weight vector for a list of formal primes. """
 
         if not isinstance (self.wmode, (int, np.integer)):
@@ -42,15 +42,15 @@ class NormSym (te.Norm):
 
         return modal_weighter (Matrix (primes), wmode).applyfunc (lambda wi: Pow (wi/2, wstrength))
 
-    def __interval_weight_sym (self, primes):
+    def _interval_weight_sym (self, primes):
         """Returns the interval weight matrix for a list of formal primes. """
-        return Matrix.diag (*self.__weight_vec_sym (primes))
+        return Matrix.diag (*self._weight_vec_sym (primes))
 
-    def __val_weight_sym (self, primes):
+    def _val_weight_sym (self, primes):
         """Returns the val weight matrix for a list of formal primes. """
-        return Matrix.diag (*self.__weight_vec_sym (primes).applyfunc (lambda wi: 1/wi))
+        return Matrix.diag (*self._weight_vec_sym (primes).applyfunc (lambda wi: 1/wi))
 
-    def __interval_skew_sym (self, primes):
+    def _interval_skew_sym (self, primes):
         """Returns the interval skew matrix for a list of formal primes. """
         skew = Rational (self.skew).limit_denominator (1e3)
         if self.skew == 0:
@@ -59,7 +59,7 @@ class NormSym (te.Norm):
             return Matrix.eye (len (primes)).col_join (
                 self.skew*Matrix.ones (1, len (primes)))
 
-    def __val_skew_sym (self, primes):
+    def _val_skew_sym (self, primes):
         """Returns the val skew matrix for a list of formal primes. """
         if self.skew == 0:
             return Matrix.eye (len (primes))
@@ -75,24 +75,27 @@ class NormSym (te.Norm):
 
     def val_transform_sym (self, subgroup_vals, subgroup = None): 
         """Returns the transformed val matrix. """
-        primes = Matrix ([Rational (r.num, r.den) for r in (
-            (subgroup.to_ratios (evaluate = False) 
-            if subgroup is not None else prime_list (subgroup_vals.shape[-1]))
+        primes = Matrix ([Rational (r) for r in (
+            subgroup.to_ratios (evaluate = False) 
+            if subgroup is not None else _prime_list (subgroup_vals.shape[-1])
         )])
-        return subgroup_vals @ self.__val_weight_sym (primes) @ self.__val_skew_sym (primes)
+        return subgroup_vals @ self._val_weight_sym (primes) @ self._val_skew_sym (primes)
 
     def interval_transform_sym (self, subgroup_intervals, subgroup = None): 
         """Returns the transformed interval matrix. """
-        primes = Matrix ([Rational (r.num, r.den) for r in (
-            (subgroup.to_ratios (evaluate = False) 
-            if subgroup is not None else prime_list (subgroup_vals.shape[-1]))
+        primes = Matrix ([Rational (r) for r in (
+            subgroup.to_ratios (evaluate = False) 
+            if subgroup is not None else _prime_list (subgroup_vals.shape[-1])
         )])
-        return self.__interval_skew_sym (primes) @ self.__interval_weight_sym (primes) @ subgroup_intervals
+        return self._interval_skew_sym (primes) @ self._interval_weight_sym (primes) @ subgroup_intervals
 
     def val_transformer (self, subgroup):
         """Returns the val transformation matrix. """
-        primes = Matrix ([Rational (r.num, r.den) for r in subgroup.to_ratios ()])
-        return self.__val_weight_sym (primes) @ self.__val_skew_sym (primes)
+        primes = Matrix ([Rational (r) for r in (
+            subgroup.to_ratios (evaluate = False) 
+            if subgroup is not None else _prime_list (subgroup_vals.shape[-1])
+        )])
+        return self._val_weight_sym (primes) @ self._val_skew_sym (primes)
 
 def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False, 
         constraint = None, destretch = None, show = True): 
@@ -103,37 +106,39 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
     # NOTE: "map" is a reserved word
     # in cents for consistency with wrapper_main
 
-    def __mean (main):
+    if target is None: 
+        target = te.Subgroup (np.eye (np.asarray (breeds).shape[-1], dtype = int))
+
+    def _mean (main):
         """
         This mean rejects the extra dimension from the denominator
         such that when skew = 0, introducing the extra dimension doesn't change the result.
         """
         return np.sum (main)/(main.size - (1 if norm.skew else 0))
 
-    def __power_mean_norm (main):
+    def _power_mean_norm (main):
         if norm.order == np.inf:
             return np.max (main)
         else:
-            return __mean (np.fabs (main)**norm.order)**(1/norm.order)
+            return _mean (np.fabs (main)**norm.order)**(1/norm.order)
 
-    breeds, target = te.setup (breeds, target, axis = te.AXIS.ROW)
     if (inharmonic or target.is_prime ()
-            or norm.wmode == 1 and norm.wstrength == 1 and target.is_prime_power ()):
-        gen, tuning_projection, tempered_tuning_map, error_projection, error_map = __optimizer_sym (
+            or norm.wmode == 1 and norm.wstrength == 1 and target.is_power ()):
+        gen, tuning_projection, tempered_tuning_map, error_projection, error_map = _optimizer_sym (
             breeds, target, norm, constraint, destretch, show)
         error_map_x = norm.val_transform (error_map, target)
-        error = __power_mean_norm (error_map_x)
-        bias = __mean (error_map_x)
+        error = _power_mean_norm (error_map_x)
+        bias = _mean (error_map_x)
     else:
         breeds_mp, target_mp = te.breeds2mp (breeds, target)
-        gen_mp, tuning_projection_mp, tempered_tuning_map_mp, error_projection_mp, error_map_mp = __optimizer_sym (
+        gen_mp, tuning_projection_mp, tempered_tuning_map_mp, error_projection_mp, error_map_mp = _optimizer_sym (
             breeds_mp, target_mp, norm, constraint, destretch, show)
         error_map_mp_x = norm.val_transform (error_map_mp, target_mp)
-        error = __power_mean_norm (error_map_mp_x)
-        bias = __mean (error_map_mp_x)
+        error = _power_mean_norm (error_map_mp_x)
+        bias = _mean (error_map_mp_x)
 
         just_tuning_map = target.just_tuning_map (scalar = te.SCALAR.CENT)
-        target2mp = target.basis_matrix_to (target.minimal_prime_subgroup ())
+        target2mp = target_mp.represent (target.basis_matrix)
         tempered_tuning_map = tempered_tuning_map_mp @ target2mp
         gen = tempered_tuning_map @ linalg.pinv (breeds)
         error_map = tempered_tuning_map - just_tuning_map
@@ -156,9 +161,9 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
             # but we're only interested in eigenvectors of unit eigenvalue
             frac_unit_eigenmonzos = tuning_projection.eigenvects ()[-1][-1]
             unit_eigenmonzos = np.column_stack (
-                [te.__matrix2array (te.__reduce_fraction (entry)) 
+                [te._matrix2array (te._reduce_fraction (entry)) 
                 for entry in frac_unit_eigenmonzos])
-            te.show_monzo_list (unit_eigenmonzos, target)
+            te.show_monzo_list (target.reconstruct (unit_eigenmonzos))
         else:
             print ("Projection maps not shown. ")
         print (f"Tuning error: {error:.6f} (¢)",
@@ -166,7 +171,7 @@ def wrapper_sym (breeds, target = None, norm = te.Norm (), inharmonic = False,
 
     return gen, tempered_tuning_map, error_map
 
-def __optimizer_sym (breeds, target, norm, constraint, destretch, show): 
+def _optimizer_sym (breeds, target, norm, constraint, destretch, show): 
     """
     Returns the optimal generator tuning map, tempered tuning map, 
     and error map inharmonically in cents. 
@@ -185,7 +190,7 @@ def __optimizer_sym (breeds, target, norm, constraint, destretch, show):
     if constraint is None:
         tuning_projection = val_transformer @ breeds_x.pinv () @ breeds_x @ val_transformer.pinv ()
     else:
-        cons_basis_matrix = Matrix (constraint.basis_matrix_to (target))
+        cons_basis_matrix = Matrix (te.relative_basis_matrix (constraint, target))
         cons_basis_matrix_x = norm.interval_transform_sym (cons_basis_matrix, target)
 
         # orthonormal complement basis of the weight-skewed constraints
@@ -223,7 +228,7 @@ def __optimizer_sym (breeds, target, norm, constraint, destretch, show):
         print ("Solved. ")
 
     if destretch is not None:
-        des_monzo = Matrix (te.ratio2monzo (te.as_ratio (destretch), subgroup = target))
+        des_monzo = Matrix (target.represent (te.ratio2monzo (te.as_ratio (destretch))))
         if (tempered_size := (just_tuning_map @ tuning_projection @ des_monzo).det ()) == 0:
             raise ZeroDivisionError ("destretch target is in the nullspace. ")
         else:

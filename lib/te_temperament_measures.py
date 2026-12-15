@@ -10,21 +10,67 @@ class Temperament:
     """Regular temperament profile. """
     # NOTE: "map" is a reserved word
 
-    def __init__ (self, breeds, subgroup = None, *, normalize = True, saturate = True):
-        breeds, subgroup = te.setup (breeds, subgroup, axis = te.AXIS.ROW)
-        self.subgroup = subgroup
-        self.mapping = te.canonicalize (
-            breeds, saturate, axis = te.AXIS.ROW) if normalize else breeds
+    def __init__ (self, domain, kernel, *, normalize = True, saturate = True):
+        if normalize: 
+            self._domain = te.Subgroup (domain.basis_matrix)
+            self._kernel = te.Subgroup (domain.reconstruct (te.canonicalize (
+                te.relative_basis_matrix (kernel, domain), saturate = saturate, axis = te.AXIS.COL)))
+        else: 
+            self._domain = domain
+            self._kernel = kernel
+
+    @property
+    def domain (self): 
+        return self._domain
+
+    @property
+    def kernel (self): 
+        return self._kernel
+
+    @property
+    def mapping (self): 
+        """Returns the subgroup (domain-to-kernel) mapping. """
+        return te.canonicalize (self._domain.restrict (self._kernel.cokernel ()))
+
+    @property
+    def comma_basis (self): 
+        """Returns the subgroup (kernel-to-domain) comma basis. """
+        return te.canonicalize (
+            te.relative_basis_matrix (self._kernel, self._domain), axis = te.AXIS.COL)
 
     @classmethod
+    def from_mapping (cls, mapping, domain = None): 
+        """Constructs a temperament from subgroup (domain-to-kernel) mapping. """
+        if domain is None: 
+            domain = te.Subgroup (np.eye (np.asarray (mapping).shape[-1], dtype = int))
+        
+        kernel = te.Subgroup (domain.reconstruct (te.nullspace (mapping)), normalize = False)
+        return cls (domain, kernel)
+    
+    @classmethod
+    def from_comma_basis (cls, comma_basis, domain = None):
+        """Constructs a temperament from subgroup (kernel-to-domain) comma basis. """
+        if domain is None: 
+            domain = te.Subgroup (np.eye (np.asarray (comma_basis).shape[0], dtype = int))
+        
+        kernel = te.Subgroup (domain.reconstruct (comma_basis), normalize = False)
+        return cls (domain, kernel)
+    
+    @classmethod
     def from_comma_space (cls, commas, target = None):
-        """Constructs a temperament from its comma space (kernel). """
-        breeds = te.antinullspace (commas.basis_matrix_to (target)
-            if target is not None else commas.basis_matrix)
-        return cls (breeds, target)
+        """
+        Constructs a temperament from its kernel. 
+        Deprecated since v2.0.0. Construct the temperament directly. 
+        """
+        warnings.warn ("`Temperament.from_comma_space` is deprecated. " \
+            "Construct the temperament directly. ", FutureWarning)
+        if target is None: 
+            target = te.Subgroup (np.eye (np.asarray (commas).shape[0], dtype = int))
+        
+        return cls (target, commas)
 
     @staticmethod
-    def __check_sym (order):
+    def _check_sym (order):
         """Checks the applicability and availability of the symbolic solver."""
         if order == 2:
             try:
@@ -38,8 +84,8 @@ class Temperament:
             warnings.warn ("Condition for symbolic solution not met. Using main optimizer. ")
             return False
 
-    def __show_header (self, norm = None, mode_text = None, enforce_text = None, ntype = None):
-        print (f"\nSubgroup: {self.subgroup}",
+    def _show_header (self, norm = None, mode_text = None, enforce_text = None, ntype = None):
+        print (f"\nDomain: {self.domain}", f"Kernel: {self.kernel}", 
             f"Mapping: \n{self.mapping}", sep = "\n")
 
         if norm: 
@@ -104,7 +150,7 @@ class Temperament:
             then equave-reduces all generators. 
         """
 
-        def __fx (breeds, tuning_map):
+        def _fx (breeds, tuning_map):
             """
             Returns the fast approximate generator map in octaves.
             The mapping must be in HNF. 
@@ -112,14 +158,14 @@ class Temperament:
             cols = [next (j for j, bj in enumerate (breeds[i]) if bj != 0) for i in range (breeds.shape[0])]
             return tuning_map[cols] @ linalg.inv (breeds[:, cols])
 
-        def __flip (breeds, tuning_map): 
-            gen = __fx (breeds, just_tuning_map)
+        def _flip (breeds, tuning_map): 
+            gen = _fx (breeds, just_tuning_map)
             for i, gi in enumerate (gen):
                 if gi < 0:
                     breeds[i] *= -1
             return breeds
 
-        def __shift (breeds, tuning_map): 
+        def _shift (breeds, tuning_map): 
             # to determine when to flip
             # we define a generalized ploidacot that works for any rank & subgroup
             # * ploid: number of periods per formal equave
@@ -131,7 +177,7 @@ class Temperament:
             # to perform period shift on the mapping
             # we add to the first row the current row 
             # times the number of whole periods the generator has
-            gen = __fx (breeds, tuning_map)
+            gen = _fx (breeds, tuning_map)
             ploid = breeds[0][0]
             for i, _ in enumerate (gen[1:], start = 1): 
                 cot = next (bj for bj in breeds[i] if bj != 0)
@@ -144,32 +190,32 @@ class Temperament:
                         breeds[0] += breeds[i]*(gen[i]//gen[0]).astype (int)
             return breeds
 
-        def __reduce (breeds, tuning_map): 
+        def _reduce (breeds, tuning_map): 
             # to perform equave reduction on the mapping
             # we add to the first row the current row
             # times the number of periods of the number of whole equaves the generator has
-            gen = __fx (breeds, tuning_map)
+            gen = _fx (breeds, tuning_map)
             for i, _ in enumerate (gen[1:], start = 1):
                 breeds[0] += breeds[i]*breeds[0][0]*(gen[i]//tuning_map[0]).astype (int)
             return breeds
 
         mapping = self.mapping.copy ()
-        just_tuning_map = self.subgroup.just_tuning_map ()
+        just_tuning_map = self.domain.just_tuning_map ()
         match ftype.lower ():
             case "none":
                 pass
             case "flip":
-                mapping = __flip (mapping, just_tuning_map)
+                mapping = _flip (mapping, just_tuning_map)
             case "shift":
-                mapping = __shift (mapping, just_tuning_map)
+                mapping = _shift (mapping, just_tuning_map)
             case "reduce":
-                mapping = __reduce (mapping, just_tuning_map)
+                mapping = _reduce (mapping, just_tuning_map)
             case "flip-reduce":
-                mapping = __flip (mapping, just_tuning_map)
-                mapping = __reduce (mapping, just_tuning_map)
+                mapping = _flip (mapping, just_tuning_map)
+                mapping = _reduce (mapping, just_tuning_map)
             case "shift-reduce":
-                mapping = __shift (mapping, just_tuning_map)
-                mapping = __reduce (mapping, just_tuning_map)
+                mapping = _shift (mapping, just_tuning_map)
+                mapping = _reduce (mapping, just_tuning_map)
             case _:
                 warnings.warn ("form not supported, using default (\"none\"). ")
                 return self.form ("none")
@@ -180,7 +226,7 @@ class Temperament:
         """Gives the tuning. Calls either wrapper_main or wrapper_sym. """
 
         # check optimizer applicability and availability
-        if optimizer.lower () == "sym" and not self.__check_sym (norm.order):
+        if optimizer.lower () == "sym" and not self._check_sym (norm.order):
             return self.tune (optimizer = "main", norm = norm, inharmonic = inharmonic, 
                 constraint = constraint, destretch = destretch, ftype = ftype)
 
@@ -191,14 +237,14 @@ class Temperament:
             enforce_text = " ".join (filter (None, [cons_text, des_text]))
         else: 
             enforce_text = "none"
-        if (self.subgroup.is_prime ()
-                or norm.wmode == 1 and norm.wstrength == 1 and self.subgroup.is_prime_power ()):
+        if (self.domain.is_prime ()
+                or norm.wmode == 1 and norm.wstrength == 1 and self.domain.is_power ()):
             mode_text = "trivial -- inharmonic and subgroup tunings are identical"
         else:
             mode_text = "inharmonic tuning" if inharmonic else "subgroup tuning"
 
         # show the header
-        self.__show_header (norm = norm, mode_text = mode_text, enforce_text = enforce_text)
+        self._show_header (norm = norm, mode_text = mode_text, enforce_text = enforce_text)
 
         # get the specified form
         if ftype:
@@ -212,19 +258,26 @@ class Temperament:
         if optimizer.lower () == "main":
             from . import te_optimizer as te_opt
             gen, tempered_tuning_map, error_map = te_opt.wrapper_main (
-                mapping, target = self.subgroup, norm = norm, inharmonic = inharmonic, 
+                mapping, target = self.domain, norm = norm, inharmonic = inharmonic, 
                 constraint = constraint, destretch = destretch)
         elif optimizer.lower () == "sym":
             gen, tempered_tuning_map, error_map = te_sym.wrapper_sym (
-                mapping, target = self.subgroup, norm = norm, inharmonic = inharmonic, 
+                mapping, target = self.domain, norm = norm, inharmonic = inharmonic, 
                 constraint = constraint, destretch = destretch)
 
         return gen, tempered_tuning_map, error_map
 
-    optimise = tune
-    optimize = tune
-    analyze = tune
-    analyse = tune
+    def optimize (self, optimizer = "main", norm = te.Norm (), inharmonic = False, 
+            constraint = None, destretch = None, ftype = None): 
+        """Alias of Temperament.tune. Deprecated since v2.0.0. """
+        warnings.warn ("Temperament.optimize, Temperament.optimise, Temperament.analyse, " \
+            "and Temperament.analyze are deprecated. Use Temperament.tune instead. ", 
+            FutureWarning)
+        return self.tune (optimizer, norm, inharmonic, constraint, destretch, ftype)
+
+    optimise = optimize
+    analyse = optimize
+    analyze = optimize
 
     def wedgie (self, norm = te.Norm (wmode = 0, wstrength = 0), show = True):
         """
@@ -232,7 +285,7 @@ class Temperament:
         Similar to breeds2wedgie but supports transformation, 
         useful for computational purposes. 
         """
-        wedgie = self.__wedgie (self.mapping, self.subgroup, norm)
+        wedgie = self.__wedgie (self.mapping, self.domain, norm)
 
         # normalize for a positive first entry
         # unneeded if the mapping is in canonical form
@@ -249,65 +302,58 @@ class Temperament:
         
         return wedgie
 
-    @staticmethod
-    def __wedgie (mapping, subgroup, norm): 
-        mapping_x = norm.val_transform (mapping, subgroup)
-        r, d = mapping_x.shape #rank and dimensionality
+    @classmethod
+    def __wedgie (cls, subgroup_breeds, subgroup, norm): 
+        subgroup_breeds_x = norm.val_transform (subgroup_breeds, subgroup)
+        r, d = subgroup_breeds_x.shape #rank and dimensionality
         combinations = itertools.combinations (range (d), r)
-        return np.array ([linalg.det (mapping_x[:, entry]) for entry in combinations], ndmin = r)
-
-    def comma_basis (self, show = True):
-        """Returns and displays a comma basis for the temperament. """
-        comma_basis = te.canonicalize (te.nullspace (self.mapping), axis = te.AXIS.COL)
-        
-        if show:
-            print ("Comma basis: ")
-            te.show_monzo_list (comma_basis, self.subgroup)
-        
-        return comma_basis
+        return np.array ([linalg.det (subgroup_breeds_x[:, entry]) 
+            for entry in combinations], ndmin = r)
 
     def complexity (self, ntype = "breed", norm = te.Norm (), inharmonic = False):
         """
         Returns the temperament's complexity, 
         nondegenerate subgroup temperaments supported. 
         """
-        do_inharmonic = (inharmonic or self.subgroup.is_prime ()
-            or norm.wmode == 1 and norm.wstrength == 1 and self.subgroup.is_prime_power ())
-        if not do_inharmonic and self.subgroup.index () == np.inf:
+        do_inharmonic = (inharmonic or self.domain.is_prime ()
+            or norm.wmode == 1 and norm.wstrength == 1 and self.domain.is_power ())
+        if not do_inharmonic and te.relative_index (self.domain) == np.inf:
             raise ValueError ("this measure is only defined on nondegenerate subgroups. ")
         
-        return self.__complexity (ntype, norm, do_inharmonic)
+        return self.__complexity (self.mapping, self.domain, ntype, norm, do_inharmonic)
 
-    def __complexity (self, ntype, norm, inharmonic):
-        if inharmonic: 
+    @classmethod
+    def __complexity (cls, subgroup_breeds, subgroup, ntype, norm, inharmonic):
+        if inharmonic:
             index = 1
-            mapping, subgroup = self.mapping, self.subgroup
-        else:
-            index = self.subgroup.index ()
-            mapping, subgroup = te.breeds2mp (self.mapping, self.subgroup)
-        r, d = mapping.shape #rank and dimensionality
+            subgroup_breeds_c, subgroup_c = subgroup_breeds, subgroup
+        else: 
+            index = te.relative_index (subgroup)
+            subgroup_breeds_c, subgroup_c = te.breeds2mp (subgroup_breeds, subgroup)
+        r, d = subgroup_breeds_c.shape #rank and dimensionality
 
         if norm.order == 2: #for euclidean norms, more performant
-            mapping_x = norm.val_transform (mapping, subgroup)
-            complexity = np.sqrt (linalg.det (mapping_x @ mapping_x.T))
+            subgroup_breeds_x = norm.val_transform (subgroup_breeds_c, subgroup_c)
+            complexity = np.sqrt (linalg.det (subgroup_breeds_x @ subgroup_breeds_x.T))
         else:
             complexity = linalg.norm (
-                self.__wedgie (mapping, subgroup, norm).squeeze (), ord = norm.order)
+                cls.__wedgie (subgroup_breeds_c, subgroup_c, norm).squeeze (), 
+                ord = norm.order)
         
         complexity /= index
-
+        
         match ntype.lower ():
             case "breed": # Graham Breed's RMS (default)
                 complexity *= 1/(d**r)**(1/norm.order)
             case "smith": # Gene Ward Smith's RMS
                 complexity *= 1/(math.comb (d, r))**(1/norm.order)
             case "sintel": # Sintel
-                complexity *= 1/linalg.det (norm.val_transform (np.eye (d), self.subgroup)[:,:d])**(r/d)
+                complexity *= 1/linalg.det (norm.val_transform (np.eye (d), subgroup)[:,:d])**(r/d)
             case "none":
                 pass
             case _:
                 warnings.warn ("normalizer not supported, using default (\"breed\"). ")
-                return self.__complexity ("breed", norm, inharmonic)
+                return cls.__complexity (subgroup_breeds, subgroup, "breed", norm, inharmonic)
         
         return complexity
 
@@ -317,32 +363,32 @@ class Temperament:
         Returns the temperament's error, i.e. inherent inaccuracy 
         regardless of the actual tuning, all subgroup temperaments supported. 
         """
-        do_inharmonic = (inharmonic or self.subgroup.is_prime ()
-            or norm.wmode == 1 and norm.wstrength == 1 and self.subgroup.is_prime_power ())
+        do_inharmonic = (inharmonic or self.domain.is_prime ()
+            or norm.wmode == 1 and norm.wstrength == 1 and self.domain.is_power ())
         
-        return self.__error (ntype, norm, do_inharmonic, scalar)
+        return self.__error (self.mapping, self.domain, ntype, norm, do_inharmonic, scalar)
 
-    def __error (self, ntype, norm, inharmonic, scalar):
-        if inharmonic:
-            mapping, subgroup = self.mapping, self.subgroup
-        else:
-            mapping, subgroup = te.breeds2mp (self.mapping, self.subgroup)
-        r, d = mapping.shape #rank and dimensionality
-        just_tuning_map = subgroup.just_tuning_map (scalar)
+    @classmethod
+    def __error (cls, subgroup_breeds, subgroup, ntype, norm, inharmonic, scalar):
+        if inharmonic: 
+            subgroup_breeds_c, subgroup_c = subgroup_breeds, subgroup
+        else: 
+            subgroup_breeds_c, subgroup_c = te.breeds2mp (subgroup_breeds, subgroup)
+        r, d = subgroup_breeds_c.shape #rank and dimensionality
+        just_tuning_map_c = subgroup_c.just_tuning_map (scalar)
 
-        if norm.order == 2: # for euclidean norms, more performant
-            just_tuning_map_x = norm.val_transform (just_tuning_map, subgroup)
-            mapping_x = norm.val_transform (mapping, subgroup)
-            error_map_x = (just_tuning_map_x @ linalg.pinv (mapping_x) @ mapping_x
+        if norm.order == 2: #for euclidean norms, more performant
+            just_tuning_map_x = norm.val_transform (just_tuning_map_c, subgroup_c)
+            subgroup_breeds_x = norm.val_transform (subgroup_breeds_c, subgroup_c)
+            error_map_x = (just_tuning_map_x @ linalg.pinv (subgroup_breeds_x) @ subgroup_breeds_x
                 - just_tuning_map_x)
-            # error = linalg.norm (error_map_x) #same
-            error = np.sqrt (error_map_x @ error_map_x.T)
+            error = np.sqrt (error_map_x @ error_map_x.T) #equivalent to linalg.norm (error_map_x)
         else:
             from . import te_optimizer as te_opt
-            _, _, error_map = te_opt._optimizer_main (mapping, subgroup, 
+            _, _, error_map_c = te_opt._optimizer_main (subgroup_breeds_c, subgroup_c, 
                 norm = norm, constraint = None, destretch = None, show = False)
-            error_map *= scalar / te.SCALAR.CENT #optimizer always returns values in cents
-            error_map_x = norm.val_transform (error_map, subgroup)
+            error_map_c *= scalar / te.SCALAR.CENT #optimizer always returns values in cents
+            error_map_x = norm.val_transform (error_map_c, subgroup_c)
             error = linalg.norm (error_map_x, ord = norm.order)
         
         match ntype.lower (): 
@@ -359,38 +405,39 @@ class Temperament:
                 # this factor will be canceled out in logflat badness
                 # when we divide it by the norm of jtm
                 error *= 1/(d**(1/norm.order)
-                    * linalg.det (norm.val_transform (np.eye (d), self.subgroup)[:,:d])**(1/d))
+                    * linalg.det (norm.val_transform (np.eye (d), subgroup)[:,:d])**(1/d))
             case "none":
                 pass
             case _:
                 warnings.warn ("normalizer not supported, using default (\"breed\"). ")
-                return self.__error ("breed", norm, inharmonic, scalar)
+                return cls.__error (subgroup_breeds, subgroup, "breed", norm, inharmonic, scalar)
         return error
 
     def badness (self, ntype = "breed", norm = te.Norm (), inharmonic = False, 
             logflat = False, scalar = te.SCALAR.OCTAVE): #in octaves by default
 
-        do_inharmonic = (inharmonic or self.subgroup.is_prime ()
-            or norm.wmode == 1 and norm.wstrength == 1 and self.subgroup.is_prime_power ())
-        if not do_inharmonic and self.subgroup.index () == np.inf:
+        do_inharmonic = (inharmonic or self.domain.is_prime ()
+            or norm.wmode == 1 and norm.wstrength == 1 and self.domain.is_power ())
+        if not do_inharmonic and te.relative_index (self.domain) == np.inf:
             raise ValueError ("this measure is only defined on nondegenerate subgroups. ")
 
-        return self.__badness (ntype, norm, do_inharmonic, logflat, scalar)
+        return self.__badness (self.mapping, self.domain, ntype, norm, do_inharmonic, logflat, scalar)
 
-    def __badness (self, ntype, norm, inharmonic, logflat, scalar):
+    @classmethod
+    def __badness (cls, subgroup_breeds, subgroup, ntype, norm, inharmonic, logflat, scalar):
 
         def __norm_jtm (norm, scalar): 
             """Finds the norm of the just tuning map for Sintel's scheme."""
             if norm.wmode == 1 and norm.wstrength == 1: 
-                return 1/linalg.det (norm.val_transform (np.eye (d), self.subgroup)[:,:d])**(1/d)
+                return 1/linalg.det (norm.val_transform (np.eye (d), subgroup)[:,:d])**(1/d)
             else: 
-                just_tuning_map = self.subgroup.just_tuning_map (scalar)
-                just_tuning_map_x = norm.val_transform (just_tuning_map, self.subgroup)
+                just_tuning_map = subgroup.just_tuning_map (scalar)
+                just_tuning_map_x = norm.val_transform (just_tuning_map, subgroup)
                 return linalg.norm (just_tuning_map_x, ord = norm.order) / (d**(1/norm.order) 
-                    * linalg.det (norm.val_transform (np.eye (d), self.subgroup)[:,:d])**(1/d))
+                    * linalg.det (norm.val_transform (np.eye (d), subgroup)[:,:d])**(1/d))
 
         if logflat: 
-            r, d = self.mapping.shape #rank and dimensionality
+            r, d = subgroup_breeds.shape #rank and dimensionality
             try: 
                 complexity_exp = d/(d - r)
             except ZeroDivisionError: 
@@ -402,25 +449,23 @@ class Temperament:
                     jtm_coefficient = 1
                 case _:
                     warnings.warn ("normalizer not supported, using default (\"breed\"). ")
-                    return self.__badness ("breed", norm, inharmonic, logflat, scalar)
+                    return __badness (subgroup_breeds, subgroup, "breed", norm, inharmonic, logflat, scalar)
         else: 
             complexity_exp = 1
             jtm_coefficient = 1
         
-        return jtm_coefficient * (self.__error (ntype, norm, inharmonic, scalar)
-            * self.__complexity (ntype, norm, inharmonic)**complexity_exp)
+        return jtm_coefficient * (cls.__error (subgroup_breeds, subgroup, ntype, norm, inharmonic, scalar)
+            * cls.__complexity (subgroup_breeds, subgroup, ntype, norm, inharmonic)**complexity_exp)
 
     def temperament_measures (self, ntype = "breed", norm = te.Norm (), inharmonic = False, 
             error_scale = te.SCALAR.CENT, badness_scale = te.SCALAR.OCTAVE):
-        """Shows the temperament measures."""
-        do_inharmonic = (inharmonic or self.subgroup.is_prime ()
-            or norm.wmode == 1 and norm.wstrength == 1 and self.subgroup.is_prime_power ())
-        if not do_inharmonic and self.subgroup.index () == np.inf:
+        """Displays all the temperament measures."""
+
+        do_inharmonic = (inharmonic or self.domain.is_prime ()
+            or norm.wmode == 1 and norm.wstrength == 1 and self.domain.is_power ())
+        if not do_inharmonic and te.relative_index (self.domain) == np.inf:
             raise ValueError ("this measure is only defined on nondegenerate subgroups. ")
-        return self.__temperament_measures (ntype, norm, do_inharmonic, error_scale, badness_scale)
-        
-    def __temperament_measures (self, ntype, norm, inharmonic, error_scale, badness_scale):
-        
+
         def unit_symbol (scale):
             match scale: 
                 case te.SCALAR.OCTAVE: 
@@ -430,16 +475,21 @@ class Temperament:
                 case _:
                     return f"oct/{scale}"
 
-        self.__show_header (norm = norm, ntype = ntype)
-        complexity = self.__complexity (ntype, norm, inharmonic)
-        error = self.__error (ntype, norm, inharmonic, error_scale)
-        simple_badness = self.__badness (ntype, norm, inharmonic, False, badness_scale)
-        logflat_badness = self.__badness (ntype, norm, inharmonic, True, badness_scale)
+        self._show_header (norm = norm, ntype = ntype)
+        subgroup_breeds, subgroup = self.mapping, self.domain
+        complexity = self.__complexity (subgroup_breeds, subgroup, ntype, norm, do_inharmonic)
+        error = self.__error (subgroup_breeds, subgroup, ntype, norm, do_inharmonic, error_scale)
+        simple_badness = self.__badness (subgroup_breeds, subgroup, ntype, norm, do_inharmonic, False, badness_scale)
+        logflat_badness = self.__badness (subgroup_breeds, subgroup, ntype, norm, do_inharmonic, True, badness_scale)
         print (f"Complexity: {complexity:.6f}",
             f"Error: {error:.6f} ({unit_symbol (error_scale)})",
             f"Badness (simple): {simple_badness:.6f} ({unit_symbol (badness_scale)})",
             f"Badness (logflat): {logflat_badness:.6f} ({unit_symbol (badness_scale)})", 
             sep = "\n")
+
+    def __str__ (self):
+        """Returns its dot notation."""
+        return "(" + self.domain.__str__ () + ")/(" + self.kernel.__str__ () + ")"
 
 def breeds2wedgie (breeds): 
     """
